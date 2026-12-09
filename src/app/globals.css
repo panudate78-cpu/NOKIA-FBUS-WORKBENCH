@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  --nokia-bg: #05140c;
+  --nokia-panel: #0a2016;
+  --nokia-lcd: #9ecb2f;
+  --nokia-lcd-dim: #6f9422;
+}
+
+html,
+body {
+  background: radial-gradient(circle at 20% 0%, #0d2a1b 0%, #05140c 55%, #020906 100%);
+  color: #d6f5c0;
+  min-height: 100%;
+}
+
+.panel {
+  background: linear-gradient(180deg, rgba(14, 44, 29, 0.9), rgba(6, 22, 14, 0.9));
+  border: 1px solid rgba(158, 203, 47, 0.25);
+  border-radius: 0.75rem;
+  box-shadow: inset 0 1px 0 rgba(158, 203, 47, 0.12), 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.lcd {
+  background: #9ecb2f;
+  color: #0d2a1b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.25);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.scan::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.03) 0px,
+    rgba(255, 255, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+input,
+select,
+textarea {
+  color-scheme: dark;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(158, 203, 47, 0.3);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.25);
+}
