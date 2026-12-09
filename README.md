@@ -68,4 +68,7 @@ MIT
 [Provider logos.zip](https://github.com/user-attachments/files/36104746/Provider.logos.zip)
 https://microblocks.fun/mbtest/NokringTunes.txt
 <img width="1481" height="986" alt="Screenshot 2026-12-09 152051" src="https://github.com/user-attachments/assets/2a0c46e2-6161-45a6-88fc-e6f12d572410" />
+<img width="1301" height="891" alt="Screenshot 2026-12-09 153336" src="https://github.com/user-attachments/assets/543dbf0e-9493-4245-9293-07a432bc36ad" />
+<img width="1315" height="846" alt="Screenshot 2026-12-09 153156" src="https://github.com/user-attachments/assets/61b8e86e-ced3-4629-8a65-0d800e54f180" />
+<img width="1295" height="625" alt="Screenshot 2026-12-09 153353" src="https://github.com/user-attachments/assets/17bbeb1b-e847-47db-abdc-d5c7c4fb61b0" />
 
