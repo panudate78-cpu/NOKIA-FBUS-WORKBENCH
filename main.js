@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const path = require('path');
 
 function createWindow() {
@@ -11,16 +11,37 @@ function createWindow() {
     },
   });
 
-  // Handle Web Serial device selection automatically
+  // The order of this list is not stable: Bluetooth ports can precede the
+  // USB adapter. Ask the user instead of silently opening the first entry.
   win.webContents.session.on(
     'select-serial-port',
     (event, portList, webContents, callback) => {
       event.preventDefault();
-      if (portList && portList.length > 0) {
-        callback(portList[0].portId);
-      } else {
+      if (!portList || portList.length === 0) {
         callback('');
+        return;
       }
+
+      const labels = portList.map((port) => {
+        const name = port.portName || 'Unknown port';
+        return port.displayName && port.displayName !== name
+          ? `${name} — ${port.displayName}`
+          : name;
+      });
+      dialog.showMessageBox(win, {
+        type: 'question',
+        title: 'Select serial port',
+        message: 'Choose the port for your Nokia cable',
+        detail: 'On Windows, select the USB Serial Port COM number shown in Device Manager. Do not choose a Bluetooth port.',
+        buttons: [...labels, 'Cancel'],
+        cancelId: labels.length,
+        noLink: true,
+      }).then(({ response }) => {
+        callback(portList[response]?.portId || '');
+      }).catch((error) => {
+        console.error('Could not display serial port selection:', error);
+        callback('');
+      });
     }
   );
 
