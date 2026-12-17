@@ -6,6 +6,7 @@ interface Props {
   connected: boolean;
   busy: string | null;
   identity: PhoneIdentity;
+  limited6310i: boolean;
   versionProbes: StrategyResult[];
   imeiProbes: StrategyResult[];
   onReadVersion: (force: boolean) => void;
@@ -51,15 +52,9 @@ export function IdentityPanel(props: Props) {
               PHONE IDENTITY
             </h2>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-lime-200/55">
-              <strong className="text-lime-200/80">Why the second 0xD1 is ignored:</strong> on
-              many handsets the <span className="mono">0xD1</span> &ldquo;get HW&amp;SW
-              version&rdquo; is the <em>DCT3 bootstrap</em> request. The phone answers it once
-              after power-up and then treats further identical requests as retransmissions and
-              drops them. The newer families offer a repeatable identity channel on message type{" "}
-              <span className="mono">0x1B</span>: sub <span className="mono">0x0003</span> for
-              version, sub <span className="mono">0x0001</span> for IMEI. This workbench tries the
-              repeatable routes first, advances the FBUS sequence number on every repeat, and
-              remembers which route answered.
+              {props.limited6310i
+                ? "6310i identification is experimental. The IMEI read uses a 6310i-family request and has not yet been tested on this handset. Service and logo operations are disabled. A repeated version request may require a phone restart."
+                : "The app tries known identification routes and records the replies. Some firmware may not answer repeated version requests until restarted."}
             </p>
           </div>
           <div
@@ -89,7 +84,7 @@ export function IdentityPanel(props: Props) {
             {props.busy === "imei" ? "Reading…" : "Read IMEI"}
           </button>
           <button
-            disabled={!props.connected || Boolean(props.busy)}
+            disabled={!props.connected || Boolean(props.busy) || props.limited6310i}
             onClick={props.onProbeAll}
             className="rounded border border-lime-400/30 px-4 py-2 text-sm text-lime-200/80 disabled:opacity-40"
           >

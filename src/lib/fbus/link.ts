@@ -709,13 +709,15 @@ export class FbusLink {
       if (useBurst) {
         // Gnokii writes every frame, then collects ACKs. Pausing for an ACK
         // between blocks is what makes a 7110 abandon a logo/ringtone transfer.
-        let got = 0;
+        const sequences = blocks.map(() => this.nextSeq(""));
+        const acknowledged = new Set<number>();
         const ackAll = expectAck
           ? this.waitFor(
               (f) => {
-                if (f.isAck && f.data[0] === msgType) {
-                  got += 1;
-                  return got >= blocks.length;
+                const sequence = f.data[1] & 0x07;
+                if (f.isAck && f.data.length >= 2 && f.data[0] === msgType && sequences.includes(sequence)) {
+                  acknowledged.add(sequence);
+                  return acknowledged.size >= blocks.length;
                 }
                 return false;
               },
@@ -724,7 +726,7 @@ export class FbusLink {
             )
           : Promise.resolve(null);
         for (let i = 0; i < blocks.length; i++) {
-          const seq = this.nextSeq("");
+          const seq = sequences[i];
           const base = i === 0 ? (this.options.seqBase ?? SEQ_BASE) : 0x00;
           const frame = buildFrame({
             msgType,
@@ -748,7 +750,7 @@ export class FbusLink {
           allAcksOk = false;
           this.log(
             "warn",
-            `Phone ACKed ${got}/${blocks.length} blocks of 0x${msgType.toString(16)} — transfer not accepted.`,
+            `Phone ACKed ${acknowledged.size}/${blocks.length} blocks of 0x${msgType.toString(16)} — transfer not confirmed.`,
           );
         }
       } else {
@@ -783,8 +785,11 @@ export class FbusLink {
         }
       }
 
-      // If acceptAckOnly was requested and all blocks were ACKed, check for an immediate reply;
-      // if none, success is confirmed by the block ACKs.
+      // A same-type unsolicited frame must not override missing transport ACKs.
+      // Do not automatically repeat a possibly partially applied write.
+      if (opts.acceptAckOnly && expectAck && !allAcksOk) return null;
+
+      // ACKs confirm receipt of frames only; callers must verify the operation separately.
       if (opts.acceptAckOnly && allAcksOk) {
         const reply = await Promise.race([
           replyPromise,
@@ -1000,7 +1005,9 @@ export class FbusLink {
     if (!force && this.identity.softwareVersion && this.identity.model) {
       return { info: { ...this.identity, raw: this.identity.raw ?? [] }, tried };
     }
-    const all = this.versionStrategies();
+    // The 6310i has responded to this read-only version query in the field.
+    // Do not probe 7110 security commands on a selected DCT4 handset.
+    const all = this.versionStrategies().filter((s) => this.options.family !== "6310i" || s.key === "d1_d2");
     const ordered = this.stickyVersionStrategy
       ? [
           ...all.filter((s) => s.key === this.stickyVersionStrategy),
@@ -1028,6 +1035,10 @@ export class FbusLink {
         ms,
       });
       if (ok && info) {
+        if (/^NPL-1$/i.test(info.model?.trim() ?? "")) {
+          if (this.options.family !== "6310i") this.log("warn", "NPL-1 detected: switching to the restricted 6310i profile.");
+          this.options.family = "6310i";
+        }
         this.stickyVersionStrategy = s.key;
         this.identity = {
           ...this.identity,
@@ -1047,6 +1058,29 @@ export class FbusLink {
   }
 
   async readImei(force = false): Promise<{ imei?: string; tried: StrategyResult[] }> {
+    if (this.options.family === "6310i") {
+      if (!force && this.identity.imei) return { imei: this.identity.imei, tried: [] };
+      const started = performance.now();
+      // nk6510 identity request: 00 01 00 00 41, reply subtype 0001.
+      // Validate the bounded ASCII payload; error replies are not IMEIs.
+      const r = await this.request(0x1b, [0x00, 0x01, 0x00, 0x00, 0x41], {
+        expectType: 0x1b, expectSub: 0x0001, retries: 0, label: "6310i read IMEI",
+      });
+      const length = r?.body[9] ?? 0;
+      const raw = r && length > 0 && r.body.length >= 10 + length - 1
+        ? asciiZ(r.body.subarray(10, Math.min(r.body.length, 10 + length))) : "";
+      const imei = /^\d{14,15}$/.test(raw) ? raw : undefined;
+      if (imei) {
+        this.identity.imei = imei;
+        this.identity.imeiSource = "6310i 0x1B/0x0001";
+      }
+      const tried: StrategyResult[] = [{
+        key: "nk6510_imei", label: "6310i IMEI (0x1B)", ok: Boolean(imei),
+        detail: imei ? "IMEI received" : "No valid IMEI reply; check *#06# on the phone.",
+        ms: Math.round(performance.now() - started),
+      }];
+      return { imei, tried };
+    }
     const tried: StrategyResult[] = [];
     if (!force && this.identity.imei) return { imei: this.identity.imei, tried };
     const all = this.imeiStrategies();
@@ -1101,6 +1135,13 @@ export class FbusLink {
       strategies = tried;
 
       if (info) {
+        if (this.options.family === "6310i") {
+          return {
+            ok: true, echoOnly: false, attempts, identity: this.identity,
+            diagnosis: "Phone identified. The 6310i profile permits version and experimental IMEI reads; other operations are disabled.",
+            strategies,
+          };
+        }
         await this.readImei(true);
         // The 7110 family will not originate SMS traffic until the message
         // classes are switched on, so do it as soon as the phone answers.
@@ -1144,8 +1185,10 @@ export class FbusLink {
       timeoutMs: 1500,
       label: "0x40 enable extended commands",
     });
-    this.extendedEnabled = Boolean(r);
-    if (r) this.log("ok", "Extended (service) commands enabled.");
+    // A 6310i can return 01 2E <cmd> F0 ... for an unsupported request.
+    // Matching the echoed command byte alone is not confirmation.
+    this.extendedEnabled = Boolean(r && !(r.body[1] === 0x2e && r.body[3] === 0xf0));
+    if (this.extendedEnabled) this.log("info", "Extended-command reply received; service state is not independently verified.");
     else this.log("warn", "Phone did not confirm extended commands — factory reads may fail.");
     return this.extendedEnabled;
   }
@@ -1523,6 +1566,9 @@ export class FbusLink {
     networkCode: string;
     method?: "7110" | "dct3";
   }): Promise<{ ok: boolean; message: string }> {
+    if (this.options.family === "6310i") {
+      throw new Error("Operator logo uploads for the 6310i are not yet supported.");
+    }
     const method = opts.method ?? (this.options.family === "7110" ? "7110" : "dct3");
     const netcode = encodeNetworkCode(opts.networkCode || "23415");
 
@@ -1561,7 +1607,7 @@ export class FbusLink {
 
       this.log("info", `Operator-logo handshake 00 01 00 A3 01 (${payload.length} bytes) net ${opts.networkCode}`);
       const res = await this.request(0x0a, payload, {
-        expectType: 0x0a,
+        // Network-status broadcasts also use type 0x0A; they are not write replies.
         acceptAckOnly: true,
         burst: true,
         timeoutMs: 8000,
@@ -1569,9 +1615,9 @@ export class FbusLink {
         label: `7110 operator logo (${width}×${height}, ${bmpSize}B)`,
       });
 
-      if (!res) throw new Error("Phone did not acknowledge operator logo frames");
-      this.log("ok", `Operator logo written successfully for network ${opts.networkCode}`);
-      return { ok: true, message: `Operator logo written for network ${opts.networkCode}` };
+      if (!res) throw new Error("Not all operator logo frames were acknowledged; the result is unknown. Check the phone before retrying.");
+      this.log("warn", `Operator logo frames acknowledged for ${opts.networkCode}; the write is not verified.`);
+      return { ok: false, message: `Frames acknowledged for ${opts.networkCode}, but the logo write is not verified. Check the phone or read the logo back.` };
     }
 
     // DCT3 72×14 — same continuous packing; identical to row-padded at width 72.
@@ -1594,7 +1640,6 @@ export class FbusLink {
     payload.set(bitmap, header.length);
 
     const res = await this.request(0x05, payload, {
-      expectType: 0x05,
       acceptAckOnly: true,
       burst: true,
       timeoutMs: 8000,
@@ -1602,9 +1647,9 @@ export class FbusLink {
       label: `DCT3 operator logo (${width}×${height})`,
     });
 
-    if (!res) throw new Error("Phone did not acknowledge DCT3 operator logo frames");
-    this.log("ok", `DCT3 operator logo written successfully for network ${opts.networkCode}`);
-    return { ok: true, message: `DCT3 operator logo written for network ${opts.networkCode}` };
+    if (!res) throw new Error("Not all operator logo frames were acknowledged; the result is unknown. Check the phone before retrying.");
+    this.log("warn", `DCT3 operator logo frames acknowledged for ${opts.networkCode}; the write is not verified.`);
+    return { ok: false, message: `Frames acknowledged for ${opts.networkCode}, but the logo write is not verified. Check the phone or read the logo back.` };
   }
 
   /** Clear custom operator logo and restore default network operator text */
