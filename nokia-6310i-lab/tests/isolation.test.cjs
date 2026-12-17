@@ -11,7 +11,7 @@ test('companion has distinct identity, output and packaged files', () => {
   assert.notEqual(lab.build.appId, original.build.appId);
   assert.notEqual(lab.build.productName, original.build.productName);
   assert.notEqual(path.resolve(__dirname, '..', lab.build.directories.output), path.resolve(__dirname, '..', '..', original.build.directories.output));
-  assert.deepEqual(lab.build.files, ['main.cjs', 'index.html', 'style.css', 'protocol.js', 'renderer.js']);
+  assert.deepEqual(lab.build.files, ['main.cjs', 'index.html', 'style.css', 'protocol.js', 'idle-test.js', 'renderer.js']);
   assert.deepEqual(lab.build.win.target, ['nsis']);
 });
 

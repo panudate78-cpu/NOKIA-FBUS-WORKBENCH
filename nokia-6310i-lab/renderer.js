@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 let link = null;
 let busy = false;
 let identity = null;
+let idleController = null;
 
 function log(kind, message) {
   const entry = document.createElement('li');
@@ -22,7 +23,9 @@ function update() {
   $('identify').disabled = busy || !open;
   $('readImei').disabled = busy || !identified;
   $('readLogo').disabled = busy || !identified;
-  $('connection').textContent = open ? (identified ? 'NPL-1 identified' : 'Port open') : 'Port closed';
+  $('startIdle').disabled = busy || !identified;
+  $('stopIdle').disabled = !idleController || idleController.signal.aborted;
+  $('connection').textContent = open ? (identified ? 'NPL-1 identified · response not guaranteed' : 'Port open') : 'Port closed';
   $('dot').classList.toggle('open', open);
 }
 
@@ -130,6 +133,58 @@ $('readLogo').addEventListener('click', () => run(async () => {
     throw error;
   }
 }));
+
+function idleGap(event) {
+  if (event.index === 1) return 'Immediate';
+  return `${event.targetMs / 1000}s gap (actual ${(event.actualMs / 1000).toFixed(2)}s)`;
+}
+
+$('startIdle').addEventListener('click', () => run(async () => {
+  const controller = new AbortController();
+  idleController = controller;
+  $('idleResults').textContent = '';
+  $('idleStatus').textContent = 'Re-identifying before the test…';
+  update();
+  let identifiedForTest = false;
+  try {
+    await identify();
+    identifiedForTest = true;
+    if (controller.signal.aborted) {
+      $('idleStatus').textContent = 'Stopped after identification; no test reads sent.';
+      return;
+    }
+    const outcome = await NokiaIdleTest.run({
+      signal: controller.signal,
+      read: () => link.readLogo(),
+      onEvent: (event) => {
+        if (event.type === 'waiting') $('idleStatus').textContent = `Waiting ${event.targetMs / 1000} seconds before read ${event.index} of 4…`;
+        if (event.type === 'reading') $('idleStatus').textContent = `Reading ${event.index} of 4…`;
+        if (event.type === 'passed' || event.type === 'failed') {
+          const entry = document.createElement('li');
+          const description = event.type === 'passed' ? `reply received (${event.logoStatus} logo response)` : `no usable reply: ${event.message}`;
+          entry.textContent = `${idleGap(event)}: ${description}`;
+          $('idleResults').append(entry);
+          log(event.type === 'passed' ? 'ok' : 'warning', `Idle test — ${entry.textContent}`);
+        }
+      },
+    });
+    if (outcome.status === 'completed') $('idleStatus').textContent = `Completed: ${outcome.passed} of 4 reads returned usable replies. This does not establish long-term stability.`;
+    else if (outcome.status === 'stopped') $('idleStatus').textContent = `Stopped: ${outcome.passed} usable replies. No further test reads will be sent.`;
+    else $('idleStatus').textContent = `Stopped at first failed read: ${outcome.passed} of 4 usable replies. Phone state and cause are unknown.`;
+  } catch (error) {
+    $('idleStatus').textContent = identifiedForTest ? 'Test stopped unexpectedly; further reads were not sent.' : 'Identification failed; no test reads were sent.';
+    throw error;
+  } finally {
+    idleController = null;
+  }
+}));
+
+$('stopIdle').addEventListener('click', () => {
+  if (!idleController) return;
+  idleController.abort();
+  $('idleStatus').textContent = 'Stopping. An identification or read already in progress must finish or time out.';
+  update();
+});
 
 $('clearLog').addEventListener('click', () => { $('log').textContent = ''; });
 update();

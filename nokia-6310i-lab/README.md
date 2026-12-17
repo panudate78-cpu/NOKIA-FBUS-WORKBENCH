@@ -20,9 +20,10 @@ To run without building an installer, use `npm start` from this directory. Close
 ## Scope and limitations
 
 - Sends a paced F-Bus wake preamble, version request, frame acknowledgements and, only after NPL-1 identification and a button click, IMEI or operator-logo read requests. No logo uploads/deletes, unlocks, counter resets, service commands or automatic keep-alive are implemented.
+- **Run idle test** is opt-in: it re-identifies the NPL-1, reads the logo immediately, then after 1, 3 and 5 second gaps measured from the previous reply. It stops at the first failure, never retries automatically, and reports actual gaps. Stop cancels a pending wait; an in-progress request finishes or times out. Other controls are disabled while it runs. One successful run does not establish long-term reliability or explain a failure.
 - An ACK alone is not a successful read. A timeout or malformed reply means the phone's state is unknown, not that its logo is empty. An empty-logo response refers only to the requested location.
 - IMEI is not saved or included in the activity log. Compare it privately with `*#06#`; redact it before sharing screenshots. The app has no raw monitor.
-- Bitmap data and IMEI parsing follow gnokii's 6510-family layout and the earlier workbench experiment; the **new companion has not been tested on a physical phone**. A non-empty logo and long-term connection stability remain unverified. No periodic traffic is sent to keep the connection alive.
+- Bitmap data and IMEI parsing follow gnokii's 6510-family layout and the earlier workbench experiment. The user confirmed NPL-1 identification and an empty-logo reply with version 0.1.0 on a physical 6310i; the idle test added in 0.1.1 has not been hardware tested. A non-empty logo and long-term connection stability remain unverified. No ongoing traffic is sent to keep the connection alive.
 - Tests use synthetic data unless noted, not a comprehensive hardware simulator. Serial framing, multipart responses, cable and driver behavior still need real-world validation.
 
 Protocol references: [gnokii nk6510 driver](https://github.com/pkot/gnokii/blob/master/common/phones/nk6510.c), [gnokii bitmap handling](https://github.com/pkot/gnokii/blob/master/common/gsm-bitmaps.c), and [gnokii F-Bus transport](https://github.com/pkot/gnokii/blob/master/common/links/fbus.c).
