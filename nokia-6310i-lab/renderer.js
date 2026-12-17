@@ -6,6 +6,8 @@ let busy = false;
 let identity = null;
 let idleController = null;
 let recoveryController = null;
+let uploadBits = null;
+let uploadConfirmation = null;
 
 function log(kind, message) {
   const entry = document.createElement('li');
@@ -17,18 +19,26 @@ function log(kind, message) {
 }
 
 function update() {
+  const locked = busy || Boolean(uploadConfirmation);
   const open = Boolean(link?.isOpen);
   const identified = open && identity?.model === 'NPL-1';
-  $('connect').disabled = busy || Boolean(link);
-  $('disconnect').disabled = busy || !link;
-  $('identify').disabled = busy || !open;
-  $('readImei').disabled = busy || !identified;
-  $('readLogo').disabled = busy || !identified;
-  $('wakeBefore').disabled = busy || !identified;
-  $('startIdle').disabled = busy || !identified;
+  $('connect').disabled = locked || Boolean(link);
+  $('disconnect').disabled = locked || !link;
+  $('identify').disabled = locked || !open;
+  $('readImei').disabled = locked || !identified;
+  $('readLogo').disabled = locked || !identified;
+  $('wakeBefore').disabled = locked || !identified;
+  $('logoFile').disabled = locked;
+  $('networkCode').disabled = locked;
+  $('uploadRisk').disabled = locked;
+  $('uploadLogo').disabled = locked || !identified || !uploadBits || !$('uploadRisk').checked;
+  $('startIdle').disabled = locked || !identified;
   $('stopIdle').disabled = !idleController || idleController.signal.aborted;
-  $('startRecovery').disabled = busy || !identified;
+  $('startRecovery').disabled = locked || !identified;
   $('stopRecovery').disabled = !recoveryController || recoveryController.signal.aborted;
+  $('confirmUpload').disabled = busy || !uploadConfirmation;
+  $('cancelUpload').disabled = busy || !uploadConfirmation;
+  $('uploadConfirm').hidden = !uploadConfirmation;
   $('connection').textContent = open ? (identified ? 'NPL-1 identified · response not guaranteed' : 'Port open') : 'Port closed';
   $('dot').classList.toggle('open', open);
 }
@@ -80,6 +90,7 @@ $('connect').addEventListener('click', () => run(async () => {
     log,
     onDisconnect: () => {
       if (link !== current) return;
+      uploadConfirmation = null;
       resetIdentity();
       $('message').textContent = 'Serial input stopped. Close the port before reconnecting.';
       update();
@@ -150,6 +161,109 @@ $('readLogo').addEventListener('click', () => run(async () => {
       : 'No usable logo response; the logo state is unknown.';
     throw error;
   }
+}));
+
+
+function paintUpload(bits) {
+  const ctx = $('uploadPreview').getContext('2d');
+  ctx.fillStyle = '#c3df95';
+  ctx.fillRect(0, 0, 72, 14);
+  ctx.fillStyle = '#203a18';
+  for (let y = 0; y < 14; y++) for (let x = 0; x < 72; x++) {
+    if (bits[y * 72 + x] === '1') ctx.fillRect(x, y, 1, 1);
+  }
+  $('uploadPreviewWrap').hidden = false;
+}
+
+async function imageBits(file) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read image.'));
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode image.'));
+    img.src = dataUrl;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = 72; canvas.height = 14;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 72, 14);
+  ctx.drawImage(image, 0, 0, 72, 14);
+  const pixels = ctx.getImageData(0, 0, 72, 14).data;
+  let bits = '';
+  for (let i = 0; i < pixels.length; i += 4) bits += (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) < 128 ? '1' : '0';
+  return bits;
+}
+
+$('logoFile').addEventListener('change', () => run(async () => {
+  uploadBits = null;
+  $('uploadPreviewWrap').hidden = true;
+  $('uploadRisk').checked = false;
+  const file = $('logoFile').files?.[0];
+  if (!file) { $('uploadStatus').textContent = 'Choose a logo file.'; return; }
+  if (file.size > 5 * 1024 * 1024) throw new Error('Logo file is too large (maximum 5 MB).');
+  try {
+    const bits = /\.(nol|nlm|ota|otb)$/i.test(file.name)
+      ? NokiaLogoUpload.parseContainer(new Uint8Array(await file.arrayBuffer()))
+      : await imageBits(file);
+    uploadBits = NokiaLogoUpload.validateBits(bits);
+    paintUpload(uploadBits);
+    $('uploadStatus').textContent = 'Preview ready. Check the image and network, then acknowledge the risk.';
+  } catch (error) {
+    $('uploadStatus').textContent = 'File could not be prepared; no upload is available.';
+    throw error;
+  }
+}));
+
+$('uploadRisk').addEventListener('change', update);
+$('uploadLogo').addEventListener('click', () => run(async () => {
+  if (!identity || identity.model !== 'NPL-1' || !uploadBits || !$('uploadRisk').checked) throw new Error('Identify an NPL-1, choose a logo and acknowledge the risk first.');
+  const code = NokiaLogoUpload.networkCode($('networkCode').value);
+  uploadConfirmation = { bits: uploadBits, code };
+  $('uploadConfirmText').textContent = `Replace the stored operator logo for network ${code}? The 72 × 14 write is untested and could erase or alter your existing logo. Confirm only if you have a backup.`;
+  $('uploadStatus').textContent = 'Waiting for final confirmation; nothing has been sent.';
+}));
+
+$('cancelUpload').addEventListener('click', () => {
+  if (busy || !uploadConfirmation) return;
+  uploadConfirmation = null;
+  $('uploadRisk').checked = false;
+  $('uploadStatus').textContent = 'Cancelled. No upload was sent.';
+  update();
+});
+
+$('confirmUpload').addEventListener('click', () => run(async () => {
+  if (!uploadConfirmation || !link?.isOpen || identity?.model !== 'NPL-1') throw new Error('No confirmed NPL-1 upload is ready.');
+  const { bits, code } = uploadConfirmation;
+  uploadConfirmation = null;
+  $('uploadRisk').checked = false;
+  $('uploadStatus').textContent = 'Sending experimental upload once…';
+  let result;
+  try {
+    result = await link.writeOperatorLogo(bits, code);
+    $('uploadStatus').textContent = 'Set reply received; checking the stored logo…';
+  } catch (error) {
+    result = null;
+    log('warning', error.message || 'Upload not confirmed; phone state unknown.');
+    $('uploadStatus').textContent = 'Upload not confirmed. Attempting one read-back; no write retry…';
+  }
+  try {
+    await prepareManualRead();
+    const logo = await link.readLogo();
+    const matches = logo.status === 'present' && logo.width === 72 && logo.height === 14 && logo.network === code && logo.bits === bits;
+    $('uploadStatus').textContent = matches
+      ? `${result ? 'Set reply received. ' : 'Upload was not confirmed. '}Read-back matches the requested bitmap and network. This does not prove the display changed; inspect the phone. A previous identical logo can also match.`
+      : `${result ? 'Set reply received. ' : 'Upload was not confirmed. '}Read-back does not match the requested bitmap and network. Phone state is uncertain; inspect the phone and restore your backup if needed.`;
+    log(matches ? 'info' : 'warning', matches ? 'Read-back matched; inspect the phone display.' : 'Read-back did not match; inspect phone and backup.');
+  } catch (error) {
+    $('uploadStatus').textContent = `${result ? 'Set reply received, but' : 'Upload was not confirmed, and'} read-back failed. Phone state is unknown. Inspect the phone and read manually before deciding what to do; no write retry was sent.`;
+    log('warning', `Read-back failed: ${error.message || 'unknown error'}`);
+  }
+  $('message').textContent = 'Upload attempt finished; see the upload status and inspect the phone display.';
 }));
 
 function idleGap(event) {

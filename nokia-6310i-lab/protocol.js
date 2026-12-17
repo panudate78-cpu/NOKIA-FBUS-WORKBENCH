@@ -1,9 +1,10 @@
-/* Isolated 6310i read-only F-Bus transport. No 5110/7110 workbench code is used. */
+/* Isolated 6310i F-Bus transport; experimental operator-logo write is opt-in. */
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const commonJS = typeof module === 'object' && module.exports;
+  const api = factory(commonJS ? require('./logo-upload.js') : root.NokiaLogoUpload);
+  if (commonJS) module.exports = api;
   else root.Nokia6310i = api;
-})(globalThis, function () {
+})(globalThis, function (logoUpload) {
   'use strict';
 
   const sleep = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
@@ -123,6 +124,7 @@
       this.parser = new FrameParser();
       this.assemblies = new Map();
       this.pending = null;
+      this.ackPending = null;
       this.sequence = 0;
       this.lastSignature = '';
       this.isOpen = false;
@@ -149,7 +151,7 @@
         try { await this.port.close(); } catch {}
         throw error;
       }
-      this.log('info', 'Port open at 115200 8N1. Only identification and read-only logo queries are enabled.');
+      this.log('info', 'Port open at 115200 8N1. Experimental logo upload requires explicit confirmation.');
     }
 
     async _readLoop() {
@@ -164,6 +166,7 @@
           this.isOpen = false;
           this.model = null;
           this._finishPending(null);
+          this._finishAck(false);
           this.log('warning', `Serial input stopped: ${error.message || 'unknown error'}`);
           this.onDisconnect();
         }
@@ -180,7 +183,11 @@
     }
 
     _receive(frame) {
-      if (frame.ack) { this.log('ack', `Phone ACK for type 0x${frame.data[0].toString(16).padStart(2, '0')}.`); return; }
+      if (frame.ack) {
+        this.log('ack', `Phone ACK for type 0x${frame.data[0].toString(16).padStart(2, '0')}.`);
+        if (frame.data.length === 2 && this.ackPending && frame.data[0] === this.ackPending.type && frame.data[1] === this.ackPending.seq) this._finishAck(true);
+        return;
+      }
       void this._write(buildFrame(0x7f, [frame.type, frame.seq & 0x0f], 0, { ack: true }))
         .catch(() => this.log('warning', 'Could not acknowledge a phone frame.'));
       if (!frame.framesToGo) return;
@@ -208,7 +215,18 @@
       }
       const sub = body.length >= 4 ? (body[2] << 8) | body[3] : -1;
       this.log('rx', `Phone reply: type 0x${frame.type.toString(16).padStart(2, '0')}, subtype ${sub < 0 ? 'unknown' : `0x${sub.toString(16).padStart(4, '0')}`}.`);
-      if (this.pending && this.pending.type === frame.type && (this.pending.sub === null || this.pending.sub === sub)) this._finishPending(body);
+      if (this.pending && this.pending.type === frame.type) {
+        if (this.pending.rejectError && (sub & 0xff) === 0xf0) this._finishPending({ rejected: true });
+        else if (this.pending.sub === null || this.pending.sub === sub) this._finishPending(body);
+      }
+    }
+
+    _finishAck(ok) {
+      if (!this.ackPending) return;
+      const pending = this.ackPending;
+      this.ackPending = null;
+      globalThis.clearTimeout(pending.timer);
+      pending.resolve(ok);
     }
 
     _finishPending(body) {
@@ -280,6 +298,49 @@
       return parseImei(await this._request(0x1b, IMEI_REQUEST, 0x1b, 0x0001, 'Read IMEI'));
     }
 
+    // Experimental and explicit: no retry, no automatic delete or fallback.
+    // ACKs are transport evidence only, never proof of a successful write.
+    async writeOperatorLogo(bits, network) {
+      this._require6310i();
+      if (this.pending || this.ackPending) throw new Error('Another request is still in progress.');
+      if (!logoUpload) throw new Error('Logo preparation is unavailable.');
+      const { payload, network: code } = logoUpload.buildPayload(bits, network);
+      const type = 0x0a, partCount = Math.ceil(payload.length / 120);
+      if (partCount !== 2) throw new Error('Unexpected logo frame count.');
+      this.assemblies.clear();
+      const signature = `${type}:${Array.from(payload).join(',')}`;
+      if (signature === this.lastSignature) this.sequence = (this.sequence + 1) & 7;
+      this.lastSignature = signature;
+      const reply = new Promise((resolve) => {
+        const timer = globalThis.setTimeout(() => this._finishPending(null), this.timeoutMs * (partCount + 1));
+        this.pending = { type, sub: 0x0026, rejectError: true, resolve, timer };
+      });
+      try {
+        for (let i = 0; i < partCount; i++) {
+          if (!this.isOpen || !this.pending) throw new Error('Port closed or a reply arrived before all parts were sent.');
+          const seq = this.sequence;
+          this.sequence = (this.sequence + 1) & 7;
+          const chunk = payload.slice(i * 120, (i + 1) * 120);
+          const ack = new Promise((resolve) => {
+            const timer = globalThis.setTimeout(() => this._finishAck(false), this.timeoutMs);
+            this.ackPending = { type, seq, resolve, timer };
+          });
+          this.log('tx', `Experimental operator-logo upload: part ${i + 1} of ${partCount}.`);
+          await this._write(buildFrame(type, chunk, seq, { framesToGo: partCount - i, continuation: i !== 0 }));
+          if (!await ack) throw new Error(`No matching ACK for part ${i + 1}.`);
+        }
+        const result = await reply;
+        if (!result || result.rejected) throw new Error(result?.rejected ? 'Phone returned an error response.' : 'No matching set reply.');
+        this.log('info', 'Phone returned a set reply; stored logo and display are not yet verified.');
+        return { network: code, status: 'reply_received' };
+      } catch (error) {
+        throw new Error(`Upload not confirmed: ${error.message || 'communication error'} Phone state is unknown. Do not retry before reading the logo.`);
+      } finally {
+        this._finishAck(false);
+        this._finishPending(null);
+      }
+    }
+
     async _requestLogo() {
       this._require6310i();
       return this._request(0x0a, LOGO_REQUEST, 0x0a, 0x0024, 'Read operator logo');
@@ -304,6 +365,7 @@
       this.isOpen = false;
       this.model = null;
       this._finishPending(null);
+      this._finishAck(false);
       try { await this.reader?.cancel(); } catch {}
       try { await this.readDone; } catch {}
       try { await this.writeQueue; } catch {}
