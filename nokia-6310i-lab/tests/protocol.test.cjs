@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildFrame, FrameParser, parseVersion, parseImei, parseLogo, Fbus6310i, LOGO_REQUEST } = require('../protocol.js');
+const { buildFrame, FrameParser, parseVersion, parseImei, parseLogo, LogoDecodeError, Fbus6310i, LOGO_REQUEST } = require('../protocol.js');
 const phoneFrame = (type, body, seq = 0, options = {}) => buildFrame(type, body, seq, { dest: 12, src: 0, ...options });
 const text = (s) => [...Buffer.from(s, 'ascii')];
 const version = Uint8Array.from([1, 0x5c, 0, 4, ...text('V 5.10\n11-09-02\nNPL-1\n'), 0]);
@@ -102,4 +102,33 @@ test('identify writes a paced wake preamble and exactly the version query', asyn
   assert.equal(writes.filter((data) => data.length === 16 && data.every((b) => b === 0x55)).length, 8);
   assert.equal(writes.filter((data) => data[0] === 0x1e && data[3] === 0xd1).length, 1);
   assert.equal(link.model, 'NPL-1');
+});
+
+test('unknown layout is reported as a matching but undecoded reply with limited metadata', async () => {
+  const unknown = logoReply(); unknown[20] = 72; unknown[21] = 14; unknown[25] = 140;
+  unknown.set(text('PRIVATE-LOGO'), 26);
+  const link = new Fbus6310i({}); link.isOpen = true; link.model = 'NPL-1';
+  let calls = 0;
+  link._request = async (type, request, replyType, subtype) => {
+    calls++;
+    assert.equal(type, 0x0a); assert.deepEqual(request, LOGO_REQUEST);
+    assert.equal(replyType, 0x0a); assert.equal(subtype, 0x0024);
+    return unknown;
+  };
+  const result = await link.probeLogo();
+  assert.equal(result.status, 'unrecognised');
+  assert.match(result.diagnostic, /body 260 bytes; width 72, height 14, size field 140, available bitmap bytes 234/);
+  assert.doesNotMatch(result.diagnostic, /PRIVATE|234 10/);
+  assert.equal(calls, 1);
+  await assert.rejects(link.readLogo(), (error) => error instanceof LogoDecodeError && /reply received/.test(error.message));
+  assert.equal(calls, 2);
+  link.model = null;
+  await assert.rejects(link.probeLogo(), /Identify/);
+  assert.equal(calls, 2);
+});
+
+test('probe does not turn a missing response into a successful reply', async () => {
+  const link = new Fbus6310i({}, { timeoutMs: 15 });
+  link.isOpen = true; link.model = 'NPL-1'; link.writer = { write: async () => {} };
+  await assert.rejects(link.probeLogo(), /no matching reply/);
 });

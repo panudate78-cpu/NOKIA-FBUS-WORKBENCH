@@ -129,7 +129,9 @@ $('readLogo').addEventListener('click', () => run(async () => {
     $('message').textContent = 'Operator-logo read completed.';
     log('ok', `Operator-logo response: ${logo.status}.`);
   } catch (error) {
-    $('logoStatus').textContent = 'No usable logo response; the logo state is unknown.';
+    $('logoStatus').textContent = error instanceof Nokia6310i.LogoDecodeError
+      ? 'A matching logo reply arrived, but it could not be decoded. The logo state is unknown.'
+      : 'No usable logo response; the logo state is unknown.';
     throw error;
   }
 }));
@@ -155,22 +157,24 @@ $('startIdle').addEventListener('click', () => run(async () => {
     }
     const outcome = await NokiaIdleTest.run({
       signal: controller.signal,
-      read: () => link.readLogo(),
+      read: () => link.probeLogo(),
       onEvent: (event) => {
         if (event.type === 'waiting') $('idleStatus').textContent = `Waiting ${event.targetMs / 1000} seconds before read ${event.index} of 4…`;
         if (event.type === 'reading') $('idleStatus').textContent = `Reading ${event.index} of 4…`;
         if (event.type === 'passed' || event.type === 'failed') {
           const entry = document.createElement('li');
-          const description = event.type === 'passed' ? `reply received (${event.logoStatus} logo response)` : `no usable reply: ${event.message}`;
+          const description = event.type === 'failed' ? `no matching response: ${event.message}`
+            : event.logoStatus === 'unrecognised' ? `matching reply received, not decoded: ${event.diagnostic}`
+              : `matching reply received (${event.logoStatus} logo response)`;
           entry.textContent = `${idleGap(event)}: ${description}`;
           $('idleResults').append(entry);
           log(event.type === 'passed' ? 'ok' : 'warning', `Idle test — ${entry.textContent}`);
         }
       },
     });
-    if (outcome.status === 'completed') $('idleStatus').textContent = `Completed: ${outcome.passed} of 4 reads returned usable replies. This does not establish long-term stability.`;
-    else if (outcome.status === 'stopped') $('idleStatus').textContent = `Stopped: ${outcome.passed} usable replies. No further test reads will be sent.`;
-    else $('idleStatus').textContent = `Stopped at first failed read: ${outcome.passed} of 4 usable replies. Phone state and cause are unknown.`;
+    if (outcome.status === 'completed') $('idleStatus').textContent = `Completed: ${outcome.passed} of 4 reads returned matching replies. A reply is not proof the logo decoded or of long-term stability.`;
+    else if (outcome.status === 'stopped') $('idleStatus').textContent = `Stopped: ${outcome.passed} matching replies. No further test reads will be sent.`;
+    else $('idleStatus').textContent = `Stopped at first failed read: ${outcome.passed} of 4 matching replies. Phone state and cause are unknown.`;
   } catch (error) {
     $('idleStatus').textContent = identifiedForTest ? 'Test stopped unexpectedly; further reads were not sent.' : 'Identification failed; no test reads were sent.';
     throw error;

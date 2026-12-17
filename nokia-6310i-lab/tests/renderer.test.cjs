@@ -23,7 +23,7 @@ test('idle test is opt-in, disables other controls, and stop sends no extra read
     constructor() { this.isOpen = false; }
     async open() { this.isOpen = true; }
     async identify() { identifications++; return { model: 'NPL-1', version: 'V 5.10', date: '11-09-02' }; }
-    async readLogo() { reads++; return new Promise((resolve) => { finishRead = resolve; }); }
+    async probeLogo() { reads++; return new Promise((resolve) => { finishRead = resolve; }); }
   }
   // Load the same deferred scripts, in the same order, that the real page uses.
   // In particular, do not inject NokiaIdleTest: its browser export must exist.
@@ -60,6 +60,6 @@ test('idle test is opt-in, disables other controls, and stop sends no extra read
   finishRead({ status: 'empty' });
   await testRun;
   assert.equal(reads, 1);
-  assert.match(elements.get('idleStatus').textContent, /Stopped: 1 usable replies/);
+  assert.match(elements.get('idleStatus').textContent, /Stopped: 1 matching replies/);
   assert.equal(elements.get('readLogo').disabled, false);
 });
