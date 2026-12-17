@@ -149,15 +149,25 @@ export function LinkPanel(props: Props) {
             <select
               className="mono mt-1 w-full rounded border border-lime-400/25 bg-black/40 px-2 py-1 text-sm text-lime-100"
               value={options.family}
+              disabled={props.connected || Boolean(props.busy)}
               onChange={(e) =>
                 props.onOptions({ family: e.target.value as LinkOptions["family"] })
               }
             >
-              <option value="7110">7110 / 6210 / 6250</option>
-              <option value="dct3">DCT3 61xx / 51xx / 33xx</option>
+              <option value="7110">7110 / 6210 / 6250 (DCT3)</option>
+              <option value="dct3">5130 / other DCT3 61xx / 51xx / 33xx</option>
+              <option value="6310i">6310i (DCT4, identification only)</option>
             </select>
           </label>
         </div>
+
+        {options.family === "6310i" && (
+          <p className="mt-3 rounded border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+            6310i support is experimental: version identification and an untested IMEI read are available.
+            Logo, security, SMS and other operations are disabled until their DCT4 protocols are verified.
+            Select the model before opening the port.
+          </p>
+        )}
 
         <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-lime-200/70">
           <label className="flex items-center gap-2">

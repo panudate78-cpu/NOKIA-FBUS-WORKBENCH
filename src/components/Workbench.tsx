@@ -205,6 +205,8 @@ export default function Workbench() {
     try {
       link.options = { ...link.options, ...options };
       const result = await link.wake();
+      // Detection may have switched an NPL-1 to the restricted 6310i profile.
+      setOptions((current) => ({ ...current, family: link.options.family }));
       setWake(result);
       setIdentity({ ...link.identity });
       setVersionProbes(result.strategies);
@@ -255,6 +257,11 @@ export default function Workbench() {
     linkRef.current = null;
     setConnected(false);
     setWake(null);
+    setIdentity({});
+    setVersionProbes([]);
+    setImeiProbes([]);
+    setPortLabel("");
+    setTab("link");
     setUnlocked(false);
   }
 
@@ -265,6 +272,7 @@ export default function Workbench() {
       const link = requireLink();
       setBusy("version");
       const { tried } = await link.readVersion(force);
+      setOptions((current) => ({ ...current, family: link.options.family }));
       setVersionProbes(tried);
       setIdentity({ ...link.identity });
       await saveProbes("version", tried);
@@ -298,6 +306,9 @@ export default function Workbench() {
       setBusy("probe");
       const v = await link.readVersion(true);
       setVersionProbes(v.tried);
+      setOptions((current) => ({ ...current, family: link.options.family }));
+      setIdentity({ ...link.identity });
+      if (link.options.family === "6310i") return;
       const i = await link.readImei(true);
       setImeiProbes(i.tried);
       setIdentity({ ...link.identity });
@@ -505,12 +516,14 @@ export default function Workbench() {
 
       <nav className="flex flex-wrap gap-2">
         {TABS.map((t) => {
-          const locked = Boolean(t.needsIdentity) && !identified;
+          const restricted = options.family === "6310i" && !["link", "identity", "history"].includes(t.key);
+          const locked = restricted || (Boolean(t.needsIdentity) && !identified);
           return (
             <button
               key={t.key}
+              disabled={restricted}
               onClick={() => setTab(t.key)}
-              title={locked ? "Identify the phone first" : undefined}
+              title={restricted ? "Not yet supported for the 6310i" : locked ? "Identify the phone first" : undefined}
               className={`rounded-full px-4 py-1.5 text-sm ${
                 tab === t.key
                   ? "bg-lime-400 font-semibold text-emerald-950"
@@ -543,7 +556,7 @@ export default function Workbench() {
               onConnect={() => void connect()}
               onDisconnect={() => void disconnect()}
               onWake={() => void runWake()}
-              onIdentify={() => void probeAll()}
+              onIdentify={() => void (options.family === "6310i" ? readVersion(true) : probeAll())}
             />
           )}
           {tab === "identity" && (
@@ -551,6 +564,7 @@ export default function Workbench() {
               connected={connected}
               busy={busy}
               identity={identity}
+              limited6310i={options.family === "6310i"}
               versionProbes={versionProbes}
               imeiProbes={imeiProbes}
               onReadVersion={(f) => void readVersion(f)}
@@ -635,7 +649,7 @@ export default function Workbench() {
             <SmsPanel
               connected={connected}
               busy={busy}
-              family={options.family}
+              family={options.family === "6310i" ? "7110" : options.family}
               verdict={sendVerdict}
               onReadCentre={async () => {
                 const link = requireLink();

@@ -22,7 +22,7 @@
 
 import { asciiZ, block, decodeUcs2 } from "@/lib/fbus/protocol";
 
-export type PhoneFamily = "7110" | "dct3";
+export type PhoneFamily = "7110" | "dct3" | "6310i";
 
 export interface MemoryKind {
   key: string;
