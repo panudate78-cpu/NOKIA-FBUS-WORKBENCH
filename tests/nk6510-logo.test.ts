@@ -53,6 +53,12 @@ test("recognise the documented empty response without treating malformed replies
   assert.throws(() => parseNk6510Logo(badNet), /network code/i);
 });
 
+test("the handset's captured 18-byte logo reply is recognised as empty", () => {
+  const body = Uint8Array.of(0x01, 0x5c, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x01, 0x0c, 0x08, 0x32, 0xf4, 0x01, 0x02, 0x00, 0x00);
+  assert.deepEqual(parseNk6510Logo(body), { status: "empty" });
+});
+
 test("6310i read sends only the documented query and requires its own response", async () => {
   const link = new FbusLink();
   link.options.family = "6310i";
