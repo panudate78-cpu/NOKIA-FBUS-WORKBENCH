@@ -1,6 +1,6 @@
 {
   "name": "nokia-6310i-lab",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Experimental read-only Nokia 6310i companion",
   "main": "main.cjs",

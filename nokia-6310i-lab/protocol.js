@@ -80,18 +80,23 @@
     return text;
   }
 
+  class LogoDecodeError extends Error {
+    constructor(message) { super(message); this.name = 'LogoDecodeError'; }
+  }
+
   function parseLogo(body) {
     if (body.length < 4 || body[2] !== 0 || body[3] !== 0x24) throw new Error('Unexpected operator-logo reply.');
-    // gnokii NK6510_IncomingNetwork uses an 18-byte reply for an empty location.
+    // Only report field lengths and dimensions; never log network or bitmap bytes.
     if (body.length === 18) return { status: 'empty' };
-    if (body.length < 26) throw new Error('Operator-logo reply is too short.');
+    if (body.length < 26) throw new LogoDecodeError(`Logo reply received but too short to decode (body ${body.length} bytes; need at least 26).`);
     const width = body[20], height = body[21], size = body[25];
-    if (width !== 78 || height !== 21 || size !== width * Math.ceil(height / 8)) throw new Error('Unrecognised operator-logo bitmap dimensions or size.');
-    if (body.length < 26 + size) throw new Error('Operator-logo bitmap is truncated.');
+    const metadata = `body ${body.length} bytes; width ${width}, height ${height}, size field ${size}, available bitmap bytes ${body.length - 26}`;
+    if (width !== 78 || height !== 21 || size !== width * Math.ceil(height / 8)) throw new LogoDecodeError(`Logo reply received but dimensions or size are unrecognised (${metadata}).`);
+    if (body.length < 26 + size) throw new LogoDecodeError(`Logo reply received but bitmap is truncated (${metadata}).`);
     const a = body[12], b = body[13], c = body[14];
     const digits = [a & 15, a >> 4, b & 15, c & 15, c >> 4];
     const third = b >> 4;
-    if (digits.some((v) => v > 9) || (third > 9 && third !== 15)) throw new Error('Invalid operator-logo network code.');
+    if (digits.some((v) => v > 9) || (third > 9 && third !== 15)) throw new LogoDecodeError(`Logo reply received but its network code is invalid (${metadata}).`);
     const network = `${digits.slice(0, 3).join('')} ${digits.slice(3).join('')}${third === 15 ? '' : third}`;
     const bitmap = body.slice(26, 26 + size);
     let bits = '';
@@ -250,9 +255,24 @@
       return parseImei(await this._request(0x1b, IMEI_REQUEST, 0x1b, 0x0001, 'Read IMEI'));
     }
 
-    async readLogo() {
+    async _requestLogo() {
       this._require6310i();
-      return parseLogo(await this._request(0x0a, LOGO_REQUEST, 0x0a, 0x0024, 'Read operator logo'));
+      return this._request(0x0a, LOGO_REQUEST, 0x0a, 0x0024, 'Read operator logo');
+    }
+
+    async readLogo() {
+      return parseLogo(await this._requestLogo());
+    }
+
+    // A matched, checksum-checked reply proves only that a response arrived;
+    // it may still be malformed or undecodable. Never guess bitmap content.
+    async probeLogo() {
+      const body = await this._requestLogo();
+      try { return parseLogo(body); }
+      catch (error) {
+        if (!(error instanceof LogoDecodeError)) throw error;
+        return { status: 'unrecognised', diagnostic: error.message };
+      }
     }
 
     async close() {
@@ -271,5 +291,5 @@
     }
   }
 
-  return { checksum, buildFrame, FrameParser, parseVersion, parseImei, parseLogo, Fbus6310i, VERSION_REQUEST, IMEI_REQUEST, LOGO_REQUEST };
+  return { checksum, buildFrame, FrameParser, parseVersion, parseImei, parseLogo, LogoDecodeError, Fbus6310i, VERSION_REQUEST, IMEI_REQUEST, LOGO_REQUEST };
 });

@@ -38,7 +38,7 @@
       </section>
       <section class="panel idle-panel">
         <div class="heading"><span>04</span><div><h2>Idle connection test</h2><p>Experimental · runs only when requested</p></div></div>
-        <p class="bodycopy">Re-identifies the phone, then reads the operator logo immediately and after gaps of 1, 3 and 5 seconds. Stops at the first failed read; no automatic retry or keep-alive. A timeout does not prove why the phone stopped responding.</p>
+        <p class="bodycopy">Re-identifies the phone, then requests the operator logo immediately and after gaps of 1, 3 and 5 seconds. Counts matching replies even if the logo cannot be decoded; stops on a failed request. No automatic retry or keep-alive. A timeout does not prove why the phone stopped responding.</p>
         <div class="actions"><button id="startIdle" class="secondary" disabled>Run idle test</button><button id="stopIdle" class="secondary" disabled>Stop test</button></div>
         <p id="idleStatus" class="privacy" role="status">Not run. No test traffic is sent automatically.</p>
         <ul id="idleResults" class="idle-results" aria-live="polite"></ul>

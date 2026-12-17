@@ -67,3 +67,14 @@ test('an already stopped test sends no reads', async () => {
   const result = await run({ signal: controller.signal, read: async () => { calls++; } });
   assert.deepEqual(result, { status: 'stopped', passed: 0 }); assert.equal(calls, 0);
 });
+
+test('a matching but undecodable logo reply counts as a response, not a decoded logo', async () => {
+  const events = []; let calls = 0;
+  const outcome = await run({ signal: new AbortController().signal,
+    read: async () => { calls++; return { status: 'unrecognised', diagnostic: 'width 72, height 14' }; },
+    wait: async () => true,
+    onEvent: (event) => events.push(event) });
+  assert.equal(calls, 4); assert.deepEqual(outcome, { status: 'completed', passed: 4 });
+  assert.equal(events.filter((event) => event.type === 'passed' && event.logoStatus === 'unrecognised').length, 4);
+  assert.equal(events.find((event) => event.type === 'passed').diagnostic, 'width 72, height 14');
+});

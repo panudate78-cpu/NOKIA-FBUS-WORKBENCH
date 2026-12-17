@@ -23,7 +23,7 @@
     });
   }
 
-  // `read` must be the existing NPL-1-gated readLogo method. The gap clock
+  // `read` must be the NPL-1-gated logo-response probe. The gap clock
   // starts after the previous read completes; no requests overlap.
   async function run({ read, signal, onEvent = () => {}, wait = waitFor, now = () => performance.now() }) {
     let previousReply = null;
@@ -39,10 +39,10 @@
       onEvent({ type: 'reading', index: i + 1, targetMs, actualMs });
       try {
         const result = await read();
-        if (!result || !['empty', 'present'].includes(result.status)) throw new Error('Unrecognised logo response.');
+        if (!result || !['empty', 'present', 'unrecognised'].includes(result.status)) throw new Error('Unrecognised probe result.');
         previousReply = now();
         passed++;
-        onEvent({ type: 'passed', index: i + 1, targetMs, actualMs, logoStatus: result.status });
+        onEvent({ type: 'passed', index: i + 1, targetMs, actualMs, logoStatus: result.status, diagnostic: result.status === 'unrecognised' ? result.diagnostic : undefined });
       } catch (error) {
         onEvent({ type: 'failed', index: i + 1, targetMs, actualMs, message: error?.message || 'Read failed.' });
         return { status: 'failed', passed };
