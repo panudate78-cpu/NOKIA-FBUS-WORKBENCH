@@ -156,15 +156,15 @@ export function LinkPanel(props: Props) {
             >
               <option value="7110">7110 / 6210 / 6250 (DCT3)</option>
               <option value="dct3">5130 / other DCT3 61xx / 51xx / 33xx</option>
-              <option value="6310i">6310i (DCT4, identification only)</option>
+              <option value="6310i">6310i (DCT4, experimental read-only)</option>
             </select>
           </label>
         </div>
 
         {options.family === "6310i" && (
           <p className="mt-3 rounded border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
-            6310i support is experimental: version identification and an untested IMEI read are available.
-            Logo, security, SMS and other operations are disabled until their DCT4 protocols are verified.
+            6310i support is experimental: identification and a read-only operator-logo test are available.
+            Logo uploads, security, SMS and other operations remain disabled.
             Select the model before opening the port.
           </p>
         )}

@@ -26,6 +26,7 @@ import { ConsolePanel } from "./ConsolePanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { OperatorLogoStudio, type StoredLogo } from "./OperatorLogoStudio";
+import { ReadOnly6310iLogo } from "./ReadOnly6310iLogo";
 import { SmsPanel, type SmsRead } from "./SmsPanel";
 import type { SimlockInfo } from "@/lib/nokia/service";
 import {
@@ -516,7 +517,7 @@ export default function Workbench() {
 
       <nav className="flex flex-wrap gap-2">
         {TABS.map((t) => {
-          const restricted = options.family === "6310i" && !["link", "identity", "history"].includes(t.key);
+          const restricted = options.family === "6310i" && !["link", "identity", "oplogo", "history"].includes(t.key);
           const locked = restricted || (Boolean(t.needsIdentity) && !identified);
           return (
             <button
@@ -719,7 +720,24 @@ export default function Workbench() {
               }}
             />
           )}
-          {tab === "oplogo" && (
+          {tab === "oplogo" && options.family === "6310i" && (
+            <ReadOnly6310iLogo
+              key={`${connected}-${identity.model ?? ""}`}
+              connected={connected}
+              busy={Boolean(busy)}
+              identifiedModel={identity.model}
+              onRead={async () => {
+                const link = requireLink();
+                setBusy("oplogo");
+                try {
+                  return await link.read6310iOperatorLogo();
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            />
+          )}
+          {tab === "oplogo" && options.family !== "6310i" && (
             <OperatorLogoStudio
               connected={connected}
               busy={busy}
