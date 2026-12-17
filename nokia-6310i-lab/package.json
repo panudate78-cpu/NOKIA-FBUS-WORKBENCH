@@ -1,6 +1,6 @@
 {
   "name": "nokia-6310i-lab",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Experimental read-only Nokia 6310i companion",
   "main": "main.cjs",
@@ -13,7 +13,7 @@
     "appId": "com.nokia.fbus6310ilab",
     "productName": "Nokia 6310i Lab",
     "asar": true,
-    "files": ["main.cjs", "index.html", "style.css", "protocol.js", "renderer.js"],
+    "files": ["main.cjs", "index.html", "style.css", "protocol.js", "idle-test.js", "renderer.js"],
     "directories": { "output": "dist" },
     "win": { "target": ["nsis"] },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
