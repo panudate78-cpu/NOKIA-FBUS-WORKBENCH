@@ -24,6 +24,7 @@ function update() {
   $('identify').disabled = busy || !open;
   $('readImei').disabled = busy || !identified;
   $('readLogo').disabled = busy || !identified;
+  $('wakeBefore').disabled = busy || !identified;
   $('startIdle').disabled = busy || !identified;
   $('stopIdle').disabled = !idleController || idleController.signal.aborted;
   $('startRecovery').disabled = busy || !identified;
@@ -98,9 +99,17 @@ $('disconnect').addEventListener('click', () => run(async () => {
 }));
 
 $('identify').addEventListener('click', () => run(identify));
+
+async function prepareManualRead() {
+  if (!$('wakeBefore').checked) return;
+  $('message').textContent = 'Sending wake preamble before manual read…';
+  await link.wake6310i();
+}
+
 $('readImei').addEventListener('click', () => run(async () => {
   $('imei').textContent = 'Reading…';
   try {
+    await prepareManualRead();
     $('imei').textContent = await link.readImei();
     $('message').textContent = 'IMEI received. Compare privately with *#06# on the phone.';
     log('ok', 'IMEI received (not recorded in activity).');
@@ -114,6 +123,7 @@ $('readLogo').addEventListener('click', () => run(async () => {
   $('previewWrap').hidden = true;
   $('logoStatus').textContent = 'Reading operator logo…';
   try {
+    await prepareManualRead();
     const logo = await link.readLogo();
     if (logo.status === 'empty') {
       $('logoStatus').textContent = 'The phone returned an empty-logo response. This does not establish the contents of every possible slot.';
