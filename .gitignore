@@ -4,5 +4,3 @@ dist/
 out/
 .env
 .env.*
-
-*.tsbuildinfo

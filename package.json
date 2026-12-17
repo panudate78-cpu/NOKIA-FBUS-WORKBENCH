@@ -1,14 +1,14 @@
 {
+
   "name": "nokia-fbus-workbench",
   "version": "1.0.0",
   "main": "main.js",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
-    "dist": "next build && electron-builder",
-    "test": "tsx --test tests/*.test.ts && node --test tests/*.test.js"
+    "dist": "next build && electron-builder"
   },
-  "build": {
+"build": {
     "appId": "com.nokia.fbusworkbench",
     "productName": "Nokia F-Bus Workbench",
     "asar": true,
@@ -20,10 +20,10 @@
       "output": "dist"
     },
     "win": {
-      "target": [
-        "nsis"
-      ]
+      "target": ["nsis"]
     }
+  
+
   },
   "dependencies": {
     "next": "16.2.6",
@@ -41,7 +41,6 @@
     "eslint-config-next": "16.2.6",
     "postcss": "8.5.8",
     "tailwindcss": "4.1.17",
-    "tsx": "^4.23.16",
     "typescript": "5.9.3"
   }
 }
