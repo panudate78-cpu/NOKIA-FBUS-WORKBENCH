@@ -6,7 +6,7 @@ This is **research, not an upload feature**. The installed lab remains read-only
 
 - The phone identifies as NPL-1 V 5.10. The user confirmed LogoManager 1.3.2, using the DAU-9P, uploaded a logo that appeared on the 6310i. That establishes capability, not the command or format LogoManager used.
 - The lab read a 72 × 14 operator-logo response with a 144-byte size field and four additional bytes in the assembled reply. Its preview matched the phone's displayed logo. This verifies the decoding of that example, not how it was written or what the extra bytes mean.
-- After approximately 15–18 seconds idle, three manual reads succeeded with the lab's opt-in wake-before-read. The IMEI option, longer idle periods and writes have not been tested by this observation.
+- After approximately 15–18 seconds idle, three manual reads succeeded with the lab's opt-in wake-before-read. Two later manual logo reads also succeeded after roughly 38 and 92 seconds idle. These observations do not verify IMEI reads with the option, arbitrary idle periods, or writes.
 - A logo's MCC/MNC is its association, not proof of the network on which the phone is currently registered.
 
 ## Published implementation
@@ -18,6 +18,12 @@ The following observations are from gnokii revision [`93c43615e201e482e6326e2441
 - For its `GN_BMP_NewOperatorLogo` format, gnokii's [bitmap code](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/common/gsm-bitmaps.c) packs vertical eight-pixel bands, least-significant bit at the top. That interpretation matched the user's one read-back example; using it for a write remains unverified.
 - The example setter derives two-digit MNC bytes from five decimal digits. It treats `000 00` specially as a clearing operation. Any future UI must prevent accidental clear, validate the network code and avoid guessing three-digit MNC support from this implementation.
 - gnokii's [F-Bus sender](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/common/links/fbus.c) splits longer messages into parts; its [F-Bus header](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/include/links/fbus.h) sets the content limit to 120 bytes. The current lab's outbound request method emits a single frame and **does not implement multipart sends**. The existing read-only tests do not validate outbound multipart sequencing, pacing or ACK handling for an upload.
+
+## Offline multipart model
+
+`research/offline-multipart.cjs` is an offline-only model, excluded from the installed app. It produces synthetic frames for tests, has no serial-port access and is not integrated with the lab's phone transport. Its tests use a synthetic message type and payload, not an upload or delete request.
+
+The model splits up to three frames at 120-byte boundaries and exercises frame countdown, sequence wrap, checksums, address and ACK matching, and abort-without-retry. Its one-frame-at-a-time ACK gate is a proposed safety experiment: **gnokii's referenced sender does not establish that the phone requires this gating**. The model assumes an already-initialised session and does not handle gnokii's initial `0x20` flag. It has no real timeouts, serial errors, pacing or application-response verification. An old matching ACK cannot be distinguished from a current one, and `frames_acknowledged` is not upload success. A real sender and its safety policy still need independent review and physical verification.
 
 ## Before enabling a write
 
