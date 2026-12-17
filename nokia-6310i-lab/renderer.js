@@ -5,6 +5,7 @@ let link = null;
 let busy = false;
 let identity = null;
 let idleController = null;
+let recoveryController = null;
 
 function log(kind, message) {
   const entry = document.createElement('li');
@@ -25,6 +26,8 @@ function update() {
   $('readLogo').disabled = busy || !identified;
   $('startIdle').disabled = busy || !identified;
   $('stopIdle').disabled = !idleController || idleController.signal.aborted;
+  $('startRecovery').disabled = busy || !identified;
+  $('stopRecovery').disabled = !recoveryController || recoveryController.signal.aborted;
   $('connection').textContent = open ? (identified ? 'NPL-1 identified · response not guaranteed' : 'Port open') : 'Port closed';
   $('dot').classList.toggle('open', open);
 }
@@ -190,6 +193,69 @@ $('stopIdle').addEventListener('click', () => {
   if (!idleController) return;
   idleController.abort();
   $('idleStatus').textContent = 'Stopping. An identification or read already in progress must finish or time out.';
+  update();
+});
+
+$('startRecovery').addEventListener('click', () => run(async () => {
+  const controller = new AbortController();
+  recoveryController = controller;
+  $('recoveryResults').textContent = '';
+  $('recoveryStatus').textContent = 'Re-identifying before the recovery test…';
+  update();
+  let ready = false;
+  const labels = {
+    baseline: 'Immediate baseline', idle: 'After 5-second gap',
+    wake: 'After wake preamble only', reidentify: 'After re-identification',
+  };
+  try {
+    await identify();
+    ready = true;
+    const outcome = await NokiaIdleTest.runRecovery({
+      signal: controller.signal,
+      read: () => link.probeLogo(),
+      wake: () => link.wake6310i(),
+      identify,
+      isTimeout: (error) => error instanceof Nokia6310i.NoMatchingReplyError,
+      onEvent: (event) => {
+        if (event.type === 'waiting') $('recoveryStatus').textContent = 'Waiting 5 seconds after baseline reply…';
+        if (event.type === 'waking') $('recoveryStatus').textContent = 'Sending wake preamble only…';
+        if (event.type === 'identifying') $('recoveryStatus').textContent = 'Re-identifying after the wake-only read timed out…';
+        if (event.type === 'reading') $('recoveryStatus').textContent = `${labels[event.stage]}: requesting logo…`;
+        if (event.type === 'reply' || event.type === 'timeout') {
+          const entry = document.createElement('li');
+          const gap = event.stage === 'idle' ? ` (actual ${(event.actualMs / 1000).toFixed(2)}s)` : '';
+          const outcomeText = event.type === 'timeout' ? 'no matching reply (timed out)'
+            : event.logoStatus === 'unrecognised' ? `matching reply, not decoded: ${event.diagnostic}`
+              : `matching reply (${event.logoStatus} logo response)`;
+          entry.textContent = `${labels[event.stage]}${gap}: ${outcomeText}.`;
+          $('recoveryResults').append(entry);
+          log(event.type === 'reply' ? 'ok' : 'warning', `Recovery test — ${entry.textContent}`);
+        }
+      },
+    });
+    const summaries = {
+      stopped: 'Stopped. No further test requests will be sent.',
+      no_baseline: 'No baseline reply; recovery steps were not attempted.',
+      replied_after_idle: 'The phone replied after the 5-second gap; recovery was not needed on this run.',
+      replied_after_wake: 'A reply arrived after the wake-only step.',
+      replied_after_reidentify: 'A reply arrived after re-identification.',
+      no_recovery_reply: 'No matching logo reply after the recovery steps.',
+    };
+    $('recoveryStatus').textContent = `${summaries[outcome.status]} A late reply may match a later request; this test cannot prove the cause.`;
+  } catch (error) {
+    $('recoveryStatus').textContent = ready
+      ? 'The test stopped on an error; no further requests were sent.'
+      : 'Initial identification failed; no test reads were sent.';
+    throw error;
+  } finally {
+    recoveryController = null;
+  }
+}));
+
+$('stopRecovery').addEventListener('click', () => {
+  if (!recoveryController) return;
+  recoveryController.abort();
+  $('recoveryStatus').textContent = 'Stopping. An operation already in progress must finish or time out.';
   update();
 });
 

@@ -84,6 +84,10 @@
     constructor(message) { super(message); this.name = 'LogoDecodeError'; }
   }
 
+  class NoMatchingReplyError extends Error {
+    constructor(message) { super(message); this.name = 'NoMatchingReplyError'; }
+  }
+
   function parseLogo(body) {
     if (body.length < 4 || body[2] !== 0 || body[3] !== 0x24) throw new Error('Unexpected operator-logo reply.');
     // Only report field lengths and dimensions; never log network or bitmap bytes.
@@ -232,19 +236,36 @@
         this.log('tx', label);
         await this._write(buildFrame(type, payload, seq));
         const body = await reply;
-        if (!body) throw new Error(`${label}: no matching reply; phone state is unknown.`);
+        if (!body) {
+          if (!this.isOpen) throw new Error(`${label}: serial port closed before a reply.`);
+          throw new NoMatchingReplyError(`${label}: no matching reply; phone state is unknown.`);
+        }
         return body;
       } finally {
         this._finishPending(null);
       }
     }
 
-    async identify() {
+    async _sendWakePreamble() {
       if (!this.isOpen) throw new Error('The serial port is not open.');
-      this.model = null;
-      this.log('info', 'Sending the paced F-Bus wake preamble, then the version request.');
+      if (this.pending) throw new Error('Another request is still in progress.');
       for (let i = 0; i < 8; i++) { await this._write(new Uint8Array(16).fill(0x55)); if (i < 7) await this.delay(4); }
       await this.delay(120);
+    }
+
+    // Used only by the opt-in recovery experiment; no version request is sent.
+    async wake6310i() {
+      this._require6310i();
+      this.log('info', 'Sending paced F-Bus wake preamble only.');
+      await this._sendWakePreamble();
+    }
+
+    async identify() {
+      if (!this.isOpen) throw new Error('The serial port is not open.');
+      if (this.pending) throw new Error('Another request is still in progress.');
+      this.model = null;
+      this.log('info', 'Sending the paced F-Bus wake preamble, then the version request.');
+      await this._sendWakePreamble();
       const info = parseVersion(await this._request(0xd1, VERSION_REQUEST, 0xd2, null, 'Read version'));
       this.model = info.model;
       return info;
@@ -295,5 +316,5 @@
     }
   }
 
-  return { checksum, buildFrame, FrameParser, parseVersion, parseImei, parseLogo, LogoDecodeError, Fbus6310i, VERSION_REQUEST, IMEI_REQUEST, LOGO_REQUEST };
+  return { checksum, buildFrame, FrameParser, parseVersion, parseImei, parseLogo, LogoDecodeError, NoMatchingReplyError, Fbus6310i, VERSION_REQUEST, IMEI_REQUEST, LOGO_REQUEST };
 });

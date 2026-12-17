@@ -1,4 +1,4 @@
-/* Bounded read-only experiment; never retries or recovers automatically. */
+/* Bounded, explicitly started read-only experiments; no background keep-alive. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -52,5 +52,53 @@
     return { status: 'completed', passed };
   }
 
-  return { GAPS_MS, waitFor, run };
+  // At most four logo reads and one wake-only preamble plus one re-identify.
+  // Recovery occurs only after a true no-matching-reply timeout, not other errors.
+  async function runRecovery({ read, wake, identify, isTimeout, signal, onEvent = () => {}, wait = waitFor, now = () => performance.now() }) {
+    const stopped = () => ({ status: 'stopped' });
+    async function attempt(stage, actualMs = null) {
+      onEvent({ type: 'reading', stage, actualMs });
+      if (signal.aborted) return 'stopped';
+      try {
+        const logo = await read();
+        if (!logo || !['empty', 'present', 'unrecognised'].includes(logo.status)) throw new Error('Unrecognised probe result.');
+        const repliedAt = now();
+        onEvent({ type: 'reply', stage, actualMs, logoStatus: logo.status, diagnostic: logo.status === 'unrecognised' ? logo.diagnostic : undefined });
+        return { repliedAt };
+      } catch (error) {
+        if (!isTimeout(error)) throw error;
+        onEvent({ type: 'timeout', stage, actualMs, message: error.message });
+        return 'timeout';
+      }
+    }
+
+    if (signal.aborted) return stopped();
+    const baseline = await attempt('baseline');
+    if (signal.aborted || baseline === 'stopped') return stopped();
+    if (baseline === 'timeout') return { status: 'no_baseline' };
+    onEvent({ type: 'waiting', targetMs: 5000 });
+    if (signal.aborted || !await wait(5000, signal) || signal.aborted) return stopped();
+    const gap = Math.max(0, Math.round(now() - baseline.repliedAt));
+    const idle = await attempt('idle', gap);
+    if (signal.aborted || idle === 'stopped') return stopped();
+    if (idle !== 'timeout') return { status: 'replied_after_idle' };
+
+    onEvent({ type: 'waking' });
+    if (signal.aborted) return stopped();
+    await wake();
+    if (signal.aborted) return stopped();
+    const awakened = await attempt('wake');
+    if (signal.aborted || awakened === 'stopped') return stopped();
+    if (awakened !== 'timeout') return { status: 'replied_after_wake' };
+
+    onEvent({ type: 'identifying' });
+    if (signal.aborted) return stopped();
+    await identify();
+    if (signal.aborted) return stopped();
+    const reidentified = await attempt('reidentify');
+    if (signal.aborted || reidentified === 'stopped') return stopped();
+    return { status: reidentified === 'timeout' ? 'no_recovery_reply' : 'replied_after_reidentify' };
+  }
+
+  return { GAPS_MS, waitFor, run, runRecovery };
 });
