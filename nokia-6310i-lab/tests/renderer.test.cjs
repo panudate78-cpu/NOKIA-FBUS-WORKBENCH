@@ -107,3 +107,46 @@ test('logo preview resizes for 78x21 and 72x14 with no leftover canvas area', as
   assert.equal(elements.get('previewWrap').hidden, false);
   assert.match(elements.get('logoMeta').textContent, /^72 × 14/);
 });
+
+test('recovery UI is opt-in and tries the wake only after an idle timeout', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const elements = new Map(), calls = [];
+  function element() {
+    return { disabled: false, textContent: '', hidden: false, children: [], classList: { toggle() {} },
+      addEventListener(_name, handler) { this.click = handler; }, append(child) { this.children.push(child); },
+      get firstElementChild() { return this.children[0]; } };
+  }
+  [...html.matchAll(/\bid="([^"]+)"/g)].forEach((m) => elements.set(m[1], element()));
+  let readCount = 0, context;
+  class FakeLink {
+    async open() { this.isOpen = true; }
+    async identify() { calls.push('identify'); return { model: 'NPL-1', version: 'V 5.10', date: '11-09-02' }; }
+    async probeLogo() {
+      calls.push('read');
+      if (++readCount === 2) throw new context.Nokia6310i.NoMatchingReplyError('no matching reply');
+      return { status: 'present' };
+    }
+    async wake6310i() { calls.push('wake'); }
+  }
+  let nextTimer = 0; const cancelled = new Set();
+  const fastSetTimeout = (callback) => { const id = ++nextTimer; queueMicrotask(() => { if (!cancelled.has(id)) callback(); }); return id; };
+  context = vm.createContext({ document: { getElementById: (id) => elements.get(id), createElement: element },
+    navigator: { serial: { requestPort: async () => ({}) } }, AbortController, Date, console, performance,
+    setTimeout: fastSetTimeout, clearTimeout: (id) => cancelled.add(id) });
+  const files = [...html.matchAll(/<script\s+[^>]*src="\.\/([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
+  for (const file of files) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
+    if (file === 'protocol.js') context.Nokia6310i.Fbus6310i = FakeLink;
+  }
+  assert.equal(elements.get('startRecovery').disabled, true);
+  await elements.get('connect').click();
+  assert.deepEqual(calls, ['identify']);
+  assert.equal(elements.get('startRecovery').disabled, false);
+  await elements.get('startRecovery').click();
+  assert.deepEqual(calls, ['identify', 'identify', 'read', 'read', 'wake', 'read']);
+  assert.match(elements.get('recoveryStatus').textContent, /reply arrived after the wake-only step/i);
+  assert.equal(elements.get('recoveryResults').children.length, 3);
+  assert.match(elements.get('recoveryResults').children[1].textContent, /timed out/);
+  assert.match(elements.get('recoveryResults').children[2].textContent, /After wake preamble only/);
+  assert.equal(elements.get('stopRecovery').disabled, true);
+});

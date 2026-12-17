@@ -152,3 +152,30 @@ test('decode synthetic 72x14 logo matching reported lengths without using traili
   const unknownDimensions = body.slice(); unknownDimensions[20] = 71;
   assert.throws(() => parseLogo(unknownDimensions), /unrecognised/);
 });
+
+test('wake-only requires an identified NPL-1 and sends just a paced preamble', async () => {
+  const writes = [], delays = [];
+  const link = new Fbus6310i({}, { delay: async (ms) => delays.push(ms) });
+  link.isOpen = true; link.writer = { write: async (data) => writes.push(data) };
+  await assert.rejects(link.wake6310i(), /Identify/);
+  link.model = 'NPL-1';
+  link.pending = {};
+  await assert.rejects(link.wake6310i(), /request is still in progress/);
+  link.pending = null;
+  await link.wake6310i();
+  assert.equal(writes.length, 8);
+  assert.ok(writes.every((data) => data.length === 16 && data.every((b) => b === 0x55)));
+  assert.deepEqual(delays, [4, 4, 4, 4, 4, 4, 4, 120]);
+});
+
+test('only an open-port reply timeout is classified as a no-matching-reply error', async () => {
+  const { NoMatchingReplyError } = require('../protocol.js');
+  const link = new Fbus6310i({}, { timeoutMs: 15 });
+  link.isOpen = true; link.model = 'NPL-1'; link.writer = { write: async () => {} };
+  await assert.rejects(link.probeLogo(), (err) => err instanceof NoMatchingReplyError);
+  const pending = link.probeLogo();
+  await new Promise((resolve) => setImmediate(resolve));
+  link.isOpen = false;
+  link._finishPending(null);
+  await assert.rejects(pending, (err) => !(err instanceof NoMatchingReplyError) && /serial port closed/i.test(err.message));
+});

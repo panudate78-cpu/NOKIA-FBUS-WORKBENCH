@@ -43,6 +43,13 @@
         <p id="idleStatus" class="privacy" role="status">Not run. No test traffic is sent automatically.</p>
         <ul id="idleResults" class="idle-results" aria-live="polite"></ul>
       </section>
+      <section class="panel recovery-panel">
+        <div class="heading"><span>05</span><div><h2>Wake recovery test</h2><p>Experimental · read-only · opt-in</p></div></div>
+        <p class="bodycopy">Re-identifies and reads the logo, waits 5 seconds, then reads again. Only if that request times out, it tries a wake preamble and another read. If that also times out, it re-identifies and tries once more. Up to four logo requests; no background keep-alive.</p>
+        <div class="actions"><button id="startRecovery" class="secondary" disabled>Run recovery test</button><button id="stopRecovery" class="secondary" disabled>Stop test</button></div>
+        <p id="recoveryStatus" class="privacy" role="status">Not run. A late reply can be mistaken for a later request; results do not prove the cause.</p>
+        <ul id="recoveryResults" class="idle-results" aria-live="polite"></ul>
+      </section>
     </div>
     <section class="panel activity"><div class="activity-head"><div><h2>Activity</h2><p>Command names and response types only; no raw bytes.</p></div><button id="clearLog" class="secondary small">Clear activity</button></div><ol id="log" aria-live="polite"></ol></section>
   </main>
