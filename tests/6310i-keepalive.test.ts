@@ -26,6 +26,90 @@ function setup(probe: () => Promise<unknown | null>, canRun = () => true) {
   return { controller, timers, statuses, fire };
 }
 
+test("default timers use the browser global as receiver", async () => {
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const timers = new Map<number, () => void>();
+  const statuses: KeepAliveStatus[] = [];
+  let id = 0, requests = 0, cancellations = 0;
+  try {
+    // Model Web IDL timers that reject an illegal receiver, as Chromium does.
+    globalThis.setTimeout = function (this: unknown, fn: () => void) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      timers.set(++id, fn);
+      return id;
+    } as any;
+    globalThis.clearTimeout = function (this: unknown, timer: number) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      cancellations++;
+      timers.delete(timer);
+    } as any;
+    const controller = new KeepAlive6310i(async () => { requests++; return {}; }, () => true, (s) => statuses.push(s));
+    controller.start();
+    assert.equal(statuses.at(-1)?.state, "running");
+    const first = timers.entries().next().value!;
+    timers.delete(first[0]);
+    first[1]();
+    await flush();
+    assert.equal(requests, 1);
+    assert.equal(timers.size, 1);
+    assert.equal(await controller.runForeground(async () => "read"), "read");
+    assert.equal(cancellations, 1);
+    assert.equal(timers.size, 1);
+    await controller.stop();
+    assert.equal(cancellations, 2);
+    assert.equal(timers.size, 0);
+    assert.equal(statuses.at(-1)?.state, "off");
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});
+
+test("timer scheduling failure stops keep-alive without breaking a foreground operation", async () => {
+  const statuses: KeepAliveStatus[] = [];
+  let scheduled = 0, requests = 0;
+  const controller = new KeepAlive6310i(async () => { requests++; return {}; }, () => true,
+    (s) => statuses.push(s), () => {
+      if (++scheduled > 1) throw new TypeError("Illegal invocation");
+      return 1 as unknown as ReturnType<typeof setTimeout>;
+    }, () => {});
+  controller.start();
+  assert.equal(await controller.runForeground(async () => "success"), "success");
+  assert.equal(statuses.at(-1)?.state, "failed");
+  assert.match(statuses.at(-1)?.message ?? "", /schedule.*timer/i);
+  assert.equal(requests, 0);
+  await controller.stop();
+  assert.equal(statuses.at(-1)?.state, "off");
+});
+
+test("timer cancellation failure invalidates stale callbacks even after restart", async () => {
+  const statuses: KeepAliveStatus[] = [];
+  const callbacks: Array<() => void> = [];
+  const cancelled: number[] = [];
+  let requests = 0, cancellations = 0;
+  const controller = new KeepAlive6310i(async () => { requests++; return {}; }, () => true,
+    (s) => statuses.push(s), (fn) => {
+      callbacks.push(fn);
+      return callbacks.length as unknown as ReturnType<typeof setTimeout>;
+    }, (timer) => {
+      if (++cancellations === 1) throw new TypeError("Illegal invocation");
+      cancelled.push(timer as unknown as number);
+    });
+  controller.start();
+  assert.equal(await controller.runForeground(async () => "success"), "success");
+  assert.equal(statuses.at(-1)?.state, "failed");
+  controller.start();
+  callbacks[0](); // An old uncancelled timer must not clear the new timer.
+  await flush();
+  assert.equal(requests, 0);
+  await controller.stop();
+  assert.deepEqual(cancelled, [2]);
+  callbacks[1]();
+  await flush();
+  assert.equal(requests, 0);
+});
+
 test("no automatic traffic; explicit start probes once and waits a second after reply", async () => {
   let calls = 0;
   const s = setup(async () => { calls++; return {}; });
