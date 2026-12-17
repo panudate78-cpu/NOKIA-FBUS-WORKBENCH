@@ -727,14 +727,14 @@ export default function Workbench() {
               connected={connected}
               busy={Boolean(busy)}
               identifiedModel={identity.model}
-              onTest={async (signal, onReply) => {
+              onTest={async (mode, signal, onReply) => {
                 const link = requireLink();
                 setBusy("6310i-connection-test");
                 try {
                   return await run6310iIdleTest(() => {
                     if (linkRef.current !== link || !link.connected) throw new Error("Serial port is no longer open.");
                     return link.read6310iOperatorLogo();
-                  }, signal, onReply);
+                  }, signal, onReply, undefined, mode);
                 } finally {
                   setBusy(null);
                 }

@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Nk6510Logo } from "@/lib/nokia/nk6510-logo";
-import type { IdleTestResult } from "@/lib/nokia/6310i-idle-test";
+import { IDLE_TEST_MODES, type IdleTestMode, type IdleTestResult } from "@/lib/nokia/6310i-idle-test";
 
 interface Props {
   connected: boolean;
   busy: boolean;
   identifiedModel?: string;
   onRead: () => Promise<Nk6510Logo | null>;
-  onTest: (signal: AbortSignal, onReply: (count: number) => void) => Promise<IdleTestResult>;
+  onTest: (mode: IdleTestMode, signal: AbortSignal, onReply: (count: number) => void) => Promise<IdleTestResult>;
 }
 
 function LogoPreview({ logo }: { logo: Extract<Nk6510Logo, { status: "present" }> }) {
@@ -61,20 +61,21 @@ export function ReadOnly6310iLogo({ connected, busy, identifiedModel, onRead, on
     }
   }
 
-  async function testIdle() {
+  async function testIdle(mode: IdleTestMode) {
     if (active.current) return;
+    const { reads, intervalMs, duration } = IDLE_TEST_MODES[mode];
     active.current = true;
     const controller = new AbortController();
     testController.current = controller;
     setTesting(true);
     setResult(null);
-    setMessage("Testing: requesting a logo reply now, then every 10 seconds…");
+    setMessage(`Testing: requesting a logo reply now, then after each ${intervalMs / 1000}-second interval…`);
     try {
-      const outcome = await onTest(controller.signal, (count) => {
-        setMessage(`Testing: ${count} of 7 matching replies received.`);
+      const outcome = await onTest(mode, controller.signal, (count) => {
+        setMessage(`Testing: ${count} of ${reads} matching replies received.`);
       });
       setMessage(outcome.status === "complete"
-        ? "Test complete: 7 matching replies received over at least one minute. The phone remained responsive during this test; ongoing keep-alive is not yet verified."
+        ? `Test complete: ${reads} matching replies received over at least ${duration}. The phone remained responsive during this test; ongoing keep-alive is not yet verified.`
         : outcome.status === "no-reply"
           ? `Test stopped: no matching reply after ${outcome.replies} successful read(s). The link state is unknown.`
           : `Test stopped by user after ${outcome.replies} successful read(s).`);
@@ -104,9 +105,10 @@ export function ReadOnly6310iLogo({ connected, busy, identifiedModel, onRead, on
       <div className="space-y-2 border-t border-lime-400/15 pt-4">
         <h3 className="text-sm font-semibold text-lime-200/80">Experimental connection test</h3>
         <p className="text-xs leading-relaxed text-lime-200/60">
-          Sends the same read-only logo request seven times, roughly 10 seconds apart, to test whether
-          repeated traffic helps prevent idle timeouts. Takes at least one minute. No IMEI requests,
-          uploads or automatic retries. The test stops on a missing or invalid reply.
+          Test whether repeated traffic helps with idle timeouts. The short test sends 16 read-only logo
+          requests, with a one-second pause after each reply; it takes at least 15 seconds. The longer test
+          sends seven requests with 10-second pauses, taking at least one minute. No IMEI requests,
+          uploads or automatic retries. Either test stops on a missing or invalid reply.
         </p>
         {testing ? (
           <button onClick={() => testController.current?.abort()}
@@ -114,10 +116,16 @@ export function ReadOnly6310iLogo({ connected, busy, identifiedModel, onRead, on
             Stop test
           </button>
         ) : (
-          <button onClick={() => void testIdle()} disabled={!connected || busy || working || !identified}
-            className="rounded border border-lime-400/50 px-4 py-2 text-sm text-lime-200 disabled:opacity-40">
-            Start one-minute test
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => void testIdle("fast")} disabled={!connected || busy || working || !identified}
+              className="rounded border border-lime-400/50 px-4 py-2 text-sm text-lime-200 disabled:opacity-40">
+              Start 15-second test
+            </button>
+            <button onClick={() => void testIdle("slow")} disabled={!connected || busy || working || !identified}
+              className="rounded border border-lime-400/50 px-4 py-2 text-sm text-lime-200 disabled:opacity-40">
+              Start one-minute test
+            </button>
+          </div>
         )}
         {testing && <p className="text-xs text-lime-200/60">Leaving this screen also stops the test. An in-flight request may take a few seconds to finish.</p>}
       </div>

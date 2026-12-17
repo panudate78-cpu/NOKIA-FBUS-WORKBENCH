@@ -24,4 +24,10 @@ test("the bounded connection test uses only guarded read-only logo requests", as
     new AbortController().signal, () => {}, async () => {});
   assert.deepEqual(outcome, { status: "complete", replies: 7 });
   assert.equal(count, 7);
+
+  count = 0;
+  const shortOutcome = await run6310iIdleTest(() => link.read6310iOperatorLogo(),
+    new AbortController().signal, () => {}, async () => {}, "fast");
+  assert.deepEqual(shortOutcome, { status: "complete", replies: 16 });
+  assert.equal(count, 16);
 });
