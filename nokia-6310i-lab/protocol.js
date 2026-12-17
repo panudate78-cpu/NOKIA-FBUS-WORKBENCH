@@ -253,7 +253,7 @@
       await this.delay(120);
     }
 
-    // Used only by the opt-in recovery experiment; no version request is sent.
+    // Used only by opt-in recovery or wake-before-read; no version request is sent.
     async wake6310i() {
       this._require6310i();
       this.log('info', 'Sending paced F-Bus wake preamble only.');

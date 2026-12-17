@@ -49,6 +49,7 @@ test('idle test is opt-in, disables other controls, and stop sends no extra read
   assert.equal(elements.get('startIdle').disabled, false);
   assert.equal(identifications, 1);
   assert.equal(reads, 0);
+  elements.get('wakeBefore').checked = true; // idle experiment remains unchanged
   const testRun = elements.get('startIdle').click();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(identifications, 2); assert.equal(reads, 1);
@@ -142,6 +143,7 @@ test('recovery UI is opt-in and tries the wake only after an idle timeout', asyn
   await elements.get('connect').click();
   assert.deepEqual(calls, ['identify']);
   assert.equal(elements.get('startRecovery').disabled, false);
+  elements.get('wakeBefore').checked = true; // option must not change the test's controlled sequence
   await elements.get('startRecovery').click();
   assert.deepEqual(calls, ['identify', 'identify', 'read', 'read', 'wake', 'read']);
   assert.match(elements.get('recoveryStatus').textContent, /reply arrived after the wake-only step/i);
@@ -149,4 +151,65 @@ test('recovery UI is opt-in and tries the wake only after an idle timeout', asyn
   assert.match(elements.get('recoveryResults').children[1].textContent, /timed out/);
   assert.match(elements.get('recoveryResults').children[2].textContent, /After wake preamble only/);
   assert.equal(elements.get('stopRecovery').disabled, true);
+});
+
+test('wake-before is off by default and applies only to explicit manual reads', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const checkbox = html.match(/<input\s+[^>]*id="wakeBefore"[^>]*>/)?.[0];
+  assert.ok(checkbox); assert.doesNotMatch(checkbox, /\bchecked\b/i);
+  const elements = new Map(), calls = [];
+  function element() {
+    return { disabled: false, checked: false, textContent: '', hidden: false, children: [], classList: { toggle() {} },
+      addEventListener(_name, handler) { this.click = handler; }, append(child) { this.children.push(child); },
+      get firstElementChild() { return this.children[0]; } };
+  }
+  [...html.matchAll(/\bid="([^"]+)"/g)].forEach((m) => elements.set(m[1], element()));
+  let wakeFailed = false, finishWake;
+  class FakeLink {
+    async open() { this.isOpen = true; }
+    async identify() { calls.push('identify'); return { model: 'NPL-1', version: 'V 5.10', date: '11-09-02' }; }
+    async readLogo() { calls.push('logo'); return { status: 'empty' }; }
+    async readImei() { calls.push('imei'); return '123456789012345'; } // synthetic identifier
+    async wake6310i() {
+      calls.push('wake');
+      if (wakeFailed) throw new Error('test wake failed');
+      if (finishWake === 'defer') await new Promise((resolve) => { finishWake = resolve; });
+    }
+  }
+  const context = vm.createContext({ document: { getElementById: (id) => elements.get(id), createElement: element },
+    navigator: { serial: { requestPort: async () => ({}) } }, AbortController, Date, console, performance, setTimeout, clearTimeout });
+  const files = [...html.matchAll(/<script\s+[^>]*src="\.\/([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
+  for (const file of files) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
+    if (file === 'protocol.js') context.Nokia6310i.Fbus6310i = FakeLink;
+  }
+  const option = elements.get('wakeBefore');
+  assert.equal(option.disabled, true); assert.deepEqual(calls, []);
+  await elements.get('connect').click();
+  assert.equal(option.disabled, false); assert.equal(option.checked, false);
+  await elements.get('readLogo').click();
+  await elements.get('readImei').click();
+  assert.deepEqual(calls, ['identify', 'logo', 'imei']);
+  assert.ok(!elements.get('log').children.some((entry) => entry.textContent.includes('123456789012345')));
+  option.checked = true;
+  assert.deepEqual(calls, ['identify', 'logo', 'imei']); // selecting the checkbox sends nothing
+  finishWake = 'defer';
+  const running = elements.get('readLogo').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(option.disabled, true); assert.equal(elements.get('readImei').disabled, true);
+  assert.deepEqual(calls, ['identify', 'logo', 'imei', 'wake']);
+  finishWake(); await running;
+  assert.equal(option.disabled, false);
+  finishWake = undefined;
+  await elements.get('readImei').click();
+  assert.deepEqual(calls, ['identify', 'logo', 'imei', 'wake', 'logo', 'wake', 'imei']);
+  wakeFailed = true;
+  await elements.get('readLogo').click();
+  await elements.get('readImei').click();
+  assert.deepEqual(calls, ['identify', 'logo', 'imei', 'wake', 'logo', 'wake', 'imei', 'wake', 'wake']);
+  assert.match(elements.get('message').textContent, /test wake failed/);
+  assert.equal(elements.get('imei').textContent, 'Unavailable');
+  option.checked = false; wakeFailed = false;
+  await elements.get('readLogo').click();
+  assert.equal(calls.at(-1), 'logo');
 });

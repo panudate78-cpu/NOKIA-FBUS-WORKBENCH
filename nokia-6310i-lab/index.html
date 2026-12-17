@@ -21,6 +21,7 @@
       <section class="panel">
         <div class="heading"><span>01</span><div><h2>Connect the 6310i</h2><p>Close any other app using the cable first.</p></div></div>
         <p class="bodycopy">Uses the same 115200 8N1, DTR high / RTS low settings that worked with your DAU-9P. The phone may need a restart if version identification times out.</p>
+        <label class="toggle"><input id="wakeBefore" type="checkbox" disabled><span><strong>Wake before manual reads</strong> · experimental<br>Off by default. Sends a wake preamble before each manual IMEI or logo read; no background traffic or automatic retry. Does not change the tests.</span></label>
         <div class="actions"><button id="connect" class="primary">Select port &amp; identify</button><button id="disconnect" class="secondary" disabled>Close port</button></div>
         <p id="message" class="message" role="status">Ready. Select the cable's COM port to begin.</p>
       </section>
