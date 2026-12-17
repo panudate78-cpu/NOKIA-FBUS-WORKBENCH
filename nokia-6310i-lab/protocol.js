@@ -91,7 +91,11 @@
     if (body.length < 26) throw new LogoDecodeError(`Logo reply received but too short to decode (body ${body.length} bytes; need at least 26).`);
     const width = body[20], height = body[21], size = body[25];
     const metadata = `body ${body.length} bytes; width ${width}, height ${height}, size field ${size}, available bitmap bytes ${body.length - 26}`;
-    if (width !== 78 || height !== 21 || size !== width * Math.ceil(height / 8)) throw new LogoDecodeError(`Logo reply received but dimensions or size are unrecognised (${metadata}).`);
+    // 72×14/144 was reported by an NPL-1; 78×21/234 is the gnokii default.
+    // Both use the same experimental vertical-band interpretation. Ignore
+    // bytes beyond the declared bitmap; their purpose is not established.
+    const supported = (width === 72 && height === 14) || (width === 78 && height === 21);
+    if (!supported || size !== width * Math.ceil(height / 8)) throw new LogoDecodeError(`Logo reply received but dimensions or size are unrecognised (${metadata}).`);
     if (body.length < 26 + size) throw new LogoDecodeError(`Logo reply received but bitmap is truncated (${metadata}).`);
     const a = body[12], b = body[13], c = body[14];
     const digits = [a & 15, a >> 4, b & 15, c & 15, c >> 4];

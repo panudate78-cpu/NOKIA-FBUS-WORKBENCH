@@ -132,3 +132,23 @@ test('probe does not turn a missing response into a successful reply', async () 
   link.isOpen = true; link.model = 'NPL-1'; link.writer = { write: async () => {} };
   await assert.rejects(link.probeLogo(), /no matching reply/);
 });
+
+test('decode synthetic 72x14 logo matching reported lengths without using trailing bytes', () => {
+  // Dimensions and lengths match the report, but the pixels and network are synthetic.
+  const body = new Uint8Array(174);
+  body.set([1, 0x5c, 0, 0x24]); body.set([0x32, 0xf4, 0x01], 12);
+  body[20] = 72; body[21] = 14; body[25] = 144;
+  body[26] = 0x81; // x=0, y=0 and y=7
+  body[26 + 72 + 71] = 0x21; // x=71, y=8 and y=13
+  body.fill(0xff, 170); // four unclassified trailing bytes, not bitmap data
+  const logo = parseLogo(body);
+  assert.equal(logo.status, 'present'); assert.equal(logo.width, 72); assert.equal(logo.height, 14);
+  assert.equal(logo.network, '234 10'); assert.equal(logo.bits.length, 72 * 14);
+  assert.equal(logo.bits[0], '1'); assert.equal(logo.bits[7 * 72], '1');
+  assert.equal(logo.bits[8 * 72 + 71], '1'); assert.equal(logo.bits[13 * 72 + 71], '1');
+  assert.equal(logo.bits[13 * 72 + 70], '0');
+  assert.throws(() => parseLogo(body.slice(0, 26 + 143)), /truncated/);
+  const badSize = body.slice(); badSize[25] = 143; assert.throws(() => parseLogo(badSize), /unrecognised/);
+  const unknownDimensions = body.slice(); unknownDimensions[20] = 71;
+  assert.throws(() => parseLogo(unknownDimensions), /unrecognised/);
+});

@@ -63,3 +63,47 @@ test('idle test is opt-in, disables other controls, and stop sends no extra read
   assert.match(elements.get('idleStatus').textContent, /Stopped: 1 matching replies/);
   assert.equal(elements.get('readLogo').disabled, false);
 });
+
+test('logo preview resizes for 78x21 and 72x14 with no leftover canvas area', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const elements = new Map();
+  const rects = [];
+  const ctx = { fillStyle: '', fillRect(x, y, w, h) { rects.push({ color: this.fillStyle, x, y, w, h }); } };
+  function element() {
+    return { disabled: false, textContent: '', hidden: false, children: [], classList: { toggle() {} },
+      addEventListener(_name, handler) { this.click = handler; }, append(child) { this.children.push(child); },
+      get firstElementChild() { return this.children[0]; }, getContext() { return ctx; } };
+  }
+  [...html.matchAll(/\bid="([^"]+)"/g)].forEach((m) => elements.set(m[1], element()));
+  let reads = 0;
+  class FakeLink {
+    async open() { this.isOpen = true; }
+    async identify() { return { model: 'NPL-1', version: 'V 5.10', date: '11-09-02' }; }
+    async readLogo() {
+      const [width, height] = reads++ === 0 ? [78, 21] : [72, 14];
+      return { status: 'present', width, height, network: '234 10', bits: '0'.repeat(width * height - 1) + '1' };
+    }
+  }
+  const context = vm.createContext({ document: { getElementById: (id) => elements.get(id), createElement: element },
+    navigator: { serial: { requestPort: async () => ({}) } },
+    AbortController, Date, console, performance, setTimeout, clearTimeout });
+  const files = [...html.matchAll(/<script\s+[^>]*src="\.\/([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
+  assert.deepEqual(files, ['protocol.js', 'idle-test.js', 'renderer.js']);
+  for (const file of files) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
+    if (file === 'protocol.js') context.Nokia6310i.Fbus6310i = FakeLink;
+  }
+  await elements.get('connect').click();
+  await elements.get('readLogo').click();
+  const canvas = elements.get('preview');
+  assert.equal(canvas.width, 78); assert.equal(canvas.height, 21);
+  assert.deepEqual(rects.slice(-1)[0], { color: '#203a18', x: 77, y: 20, w: 1, h: 1 });
+  await elements.get('readLogo').click();
+  assert.equal(canvas.width, 72); assert.equal(canvas.height, 14);
+  assert.deepEqual(rects.slice(-2), [
+    { color: '#c3df95', x: 0, y: 0, w: 72, h: 14 },
+    { color: '#203a18', x: 71, y: 13, w: 1, h: 1 },
+  ]);
+  assert.equal(elements.get('previewWrap').hidden, false);
+  assert.match(elements.get('logoMeta').textContent, /^72 × 14/);
+});

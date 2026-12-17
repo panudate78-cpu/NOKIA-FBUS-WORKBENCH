@@ -115,7 +115,10 @@ $('readLogo').addEventListener('click', () => run(async () => {
     if (logo.status === 'empty') {
       $('logoStatus').textContent = 'The phone returned an empty-logo response. This does not establish the contents of every possible slot.';
     } else {
-      const ctx = $('preview').getContext('2d');
+      const canvas = $('preview');
+      canvas.width = logo.width;
+      canvas.height = logo.height;
+      const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#c3df95';
       ctx.fillRect(0, 0, logo.width, logo.height);
       ctx.fillStyle = '#203a18';
