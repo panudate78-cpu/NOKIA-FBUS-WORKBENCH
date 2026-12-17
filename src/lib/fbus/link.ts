@@ -63,6 +63,7 @@ import {
   type PhonebookEntry,
 } from "@/lib/nokia/phonebook";
 import { SerialPortLike, describePort, getSerial } from "./webserial";
+import { parseNk6510Logo, type Nk6510Logo } from "@/lib/nokia/nk6510-logo";
 
 export type LogKind = "tx" | "rx" | "echo" | "wake" | "info" | "warn" | "error" | "ack" | "ok";
 
@@ -1138,7 +1139,7 @@ export class FbusLink {
         if (this.options.family === "6310i") {
           return {
             ok: true, echoOnly: false, attempts, identity: this.identity,
-            diagnosis: "Phone identified. The 6310i profile permits version and experimental IMEI reads; other operations are disabled.",
+            diagnosis: "Phone identified. The 6310i profile permits identification and experimental read-only logo access; write and service operations are disabled.",
             strategies,
           };
         }
@@ -1861,6 +1862,32 @@ export class FbusLink {
     }
   }
 
+  /** Read-only NK6510 operator-logo query. Never falls back to DCT3 slot probes. */
+  async read6310iOperatorLogo(): Promise<Nk6510Logo | null> {
+    if (this.options.family !== "6310i" || this.identity.model?.trim().toUpperCase() !== "NPL-1") {
+      throw new Error("Identify an NPL-1 with the 6310i profile before reading its logo.");
+    }
+    // gnokii NK6510 GetOperatorBitmap: 00 01 00 23 00 00 55 55 55.
+    // Only subtype 0024 is a logo reply; 001e is an unsolicited network update.
+    const reply = await this.request(0x0a, [0x00, 0x01, 0x00, 0x23, 0x00, 0x00, 0x55, 0x55, 0x55], {
+      expectType: 0x0a,
+      expectSub: 0x0024,
+      timeoutMs: 4000,
+      retries: 0,
+      noRewake: true,
+      label: "6310i read operator logo",
+    });
+    if (!reply) {
+      this.log("warn", "The 6310i logo read received no matching reply. The logo state is unknown.");
+      return null;
+    }
+    const logo = parseNk6510Logo(reply.body);
+    this.log("info", logo.status === "empty"
+      ? "The 6310i returned its empty-logo response."
+      : `The 6310i returned a ${logo.width}×${logo.height} operator logo for ${logo.networkCode}.`);
+    return logo;
+  }
+
   /**
    * Enumerate the operator logos the phone will show us.
    *
@@ -1881,6 +1908,9 @@ export class FbusLink {
     entries: OperatorLogoEntry[];
     registeredNetwork?: string;
   }> {
+    if (this.options.family === "6310i") {
+      throw new Error("Legacy logo probes are unavailable on the 6310i. Use the read-only 6310i logo screen.");
+    }
     const is7110 = (options?.method ?? this.options.family) === "7110";
     const entries: OperatorLogoEntry[] = [];
     let registeredNetwork: string | undefined;

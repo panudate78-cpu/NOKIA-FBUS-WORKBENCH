@@ -53,7 +53,7 @@ export function IdentityPanel(props: Props) {
             </h2>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-lime-200/55">
               {props.limited6310i
-                ? "6310i identification is experimental. The IMEI read uses a 6310i-family request and has not yet been tested on this handset. Service and logo operations are disabled. A repeated version request may require a phone restart."
+                ? "6310i identification and read-only logo support are experimental. Logo uploads and service operations remain disabled. A repeated version request may require a phone restart."
                 : "The app tries known identification routes and records the replies. Some firmware may not answer repeated version requests until restarted."}
             </p>
           </div>
