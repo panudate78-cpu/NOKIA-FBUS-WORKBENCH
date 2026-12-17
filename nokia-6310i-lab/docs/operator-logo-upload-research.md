@@ -1,0 +1,29 @@
+# 6310i operator-logo upload investigation
+
+This is **research, not an upload feature**. The installed lab remains read-only. Do not send experimental write or delete packets to a phone based on this document.
+
+## Evidence from this user's phone
+
+- The phone identifies as NPL-1 V 5.10. The user confirmed LogoManager 1.3.2, using the DAU-9P, uploaded a logo that appeared on the 6310i. That establishes capability, not the command or format LogoManager used.
+- The lab read a 72 × 14 operator-logo response with a 144-byte size field and four additional bytes in the assembled reply. Its preview matched the phone's displayed logo. This verifies the decoding of that example, not how it was written or what the extra bytes mean.
+- After approximately 15–18 seconds idle, three manual reads succeeded with the lab's opt-in wake-before-read. The IMEI option, longer idle periods and writes have not been tested by this observation.
+- A logo's MCC/MNC is its association, not proof of the network on which the phone is currently registered.
+
+## Published implementation
+
+The following observations are from gnokii revision [`93c43615e201e482e6326e24418363fe693b44b6`](https://github.com/pkot/gnokii/tree/93c43615e201e482e6326e24418363fe693b44b6); they are not a capture of LogoManager or proof of this phone's behavior:
+
+- [`NK6510_IncomingNetwork` and `SetOperatorBitmap`](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/common/phones/nk6510.c) associate logo setting with message type `0x0a`, request subtype `0x25` and reply subtype `0x26`. The code marks `0x26` as set OK, but neither that reply nor a transport ACK by itself proves that the right image was stored or displayed.
+- The same driver defaults operator-logo dimensions to **78 × 21** and only changes to **72 × 14** for a different model, `NHM-7`, in its initialization. Its set routine checks the driver dimensions before sending. Our physical NPL-1 returned a 72 × 14 *read* response: this does **not** establish that the driver can write 72 × 14 on NPL-1, or that an 78 × 21 write would be appropriate for this phone.
+- For its `GN_BMP_NewOperatorLogo` format, gnokii's [bitmap code](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/common/gsm-bitmaps.c) packs vertical eight-pixel bands, least-significant bit at the top. That interpretation matched the user's one read-back example; using it for a write remains unverified.
+- The example setter derives two-digit MNC bytes from five decimal digits. It treats `000 00` specially as a clearing operation. Any future UI must prevent accidental clear, validate the network code and avoid guessing three-digit MNC support from this implementation.
+- gnokii's [F-Bus sender](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/common/links/fbus.c) splits longer messages into parts; its [F-Bus header](https://github.com/pkot/gnokii/blob/93c43615e201e482e6326e24418363fe693b44b6/include/links/fbus.h) sets the content limit to 120 bytes. The current lab's outbound request method emits a single frame and **does not implement multipart sends**. The existing read-only tests do not validate outbound multipart sequencing, pacing or ACK handling for an upload.
+
+## Before enabling a write
+
+1. Establish which dimensions, request and response the target NPL-1 actually uses. A LogoManager trace, if available and safely redacted, could help; do not share IMEI, phonebook, SMS or unrelated raw frames. A trace is sensitive, can include identifiers, and should not be committed.
+2. Independently test and review bounded multipart transmission and strict response handling. Timeouts, errors or an ACK alone must be reported as **unknown**, not success; never blindly retry a write.
+3. Design an explicit upload confirmation, reject clear/delete requests and unsupported network codes, and make the target network and replacement risk visible. Prepare a way to restore the user's known-good logo with LogoManager before the first hardware write.
+4. Only with the user's explicit agreement, test a controlled write on the 6310i, read back the stored bitmap and network, and have the user check the phone display. A reply or read-back alone does not establish what is displayed on the registered network.
+
+These are open research tasks, not a claim that a particular write is safe or functional.
