@@ -13,8 +13,6 @@ import {
   type WakeResult,
 } from "@/lib/fbus/link";
 import { fromHex } from "@/lib/fbus/protocol";
-import { run6310iIdleTest } from "@/lib/nokia/6310i-idle-test";
-import { KeepAlive6310i, type KeepAliveStatus } from "@/lib/nokia/6310i-keepalive";
 import { expandTemplate, type TemplateVars } from "@/lib/nokia/commands";
 import type { MemoryStatus, PhoneFamily, PhonebookEntry } from "@/lib/nokia/phonebook";
 import type { CommandTemplateDTO } from "@/lib/types";
@@ -28,7 +26,6 @@ import { ConsolePanel } from "./ConsolePanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { OperatorLogoStudio, type StoredLogo } from "./OperatorLogoStudio";
-import { ReadOnly6310iLogo } from "./ReadOnly6310iLogo";
 import { SmsPanel, type SmsRead } from "./SmsPanel";
 import type { SimlockInfo } from "@/lib/nokia/service";
 import {
@@ -82,9 +79,6 @@ export default function Workbench() {
   const linkRef = useRef<FbusLink | null>(null);
   const pending = useRef<LogEntry[]>([]);
   const sessionRef = useRef<number | null>(null);
-  const keepAliveRef = useRef<KeepAlive6310i | null>(null);
-  const phoneOperations = useRef(0);
-  const [keepAliveStatus, setKeepAliveStatus] = useState<KeepAliveStatus>({ state: "off", message: "Keep-alive is off." });
 
   const [supported, setSupported] = useState(true);
   const [tab, setTab] = useState<Tab>("link");
@@ -174,35 +168,6 @@ export default function Workbench() {
     return link;
   }, []);
 
-  useEffect(() => () => keepAliveRef.current?.dispose(), []);
-
-  const withPhoneOperation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
-    phoneOperations.current++;
-    try {
-      const keepAlive = keepAliveRef.current;
-      return keepAlive ? await keepAlive.runForeground(fn) : await fn();
-    } finally {
-      phoneOperations.current--;
-    }
-  }, []);
-
-  function startKeepAlive() {
-    try {
-      if (phoneOperations.current || busy) throw new Error("Wait for the current phone operation to finish.");
-      const link = requireLink();
-      if (!keepAliveRef.current) {
-        keepAliveRef.current = new KeepAlive6310i(
-          () => link.read6310iOperatorLogo(),
-          () => linkRef.current === link && link.connected && link.options.family === "6310i" && link.identity.model?.trim().toUpperCase() === "NPL-1",
-          setKeepAliveStatus,
-        );
-      }
-      keepAliveRef.current.start();
-    } catch (err) {
-      setKeepAliveStatus({ state: "failed", message: (err as Error).message });
-    }
-  }
-
   const saveProbes = useCallback(async (kind: string, rows: StrategyResult[]) => {
     if (!rows.length) return;
     for (const r of rows) {
@@ -238,13 +203,8 @@ export default function Workbench() {
     const link = requireLink();
     setBusy("wake");
     try {
-      const result = await withPhoneOperation(async () => {
-        if (!link.connected) throw new Error("Serial port is not open.");
-        link.options = { ...link.options, ...options };
-        return link.wake();
-      });
-      // Detection may have switched an NPL-1 to the restricted 6310i profile.
-      setOptions((current) => ({ ...current, family: link.options.family }));
+      link.options = { ...link.options, ...options };
+      const result = await link.wake();
       setWake(result);
       setIdentity({ ...link.identity });
       setVersionProbes(result.strategies);
@@ -257,7 +217,7 @@ export default function Workbench() {
     } finally {
       setBusy(null);
     }
-  }, [flush, options, requireLink, saveProbes, syncSession, withPhoneOperation]);
+  }, [flush, options, requireLink, saveProbes, syncSession]);
 
   async function connect() {
     setError(null);
@@ -288,13 +248,6 @@ export default function Workbench() {
   async function disconnect() {
     const link = linkRef.current;
     if (!link) return;
-    setBusy("disconnect");
-    const keepAlive = keepAliveRef.current;
-    if (keepAlive) {
-      await keepAlive.stop();
-      keepAlive.dispose();
-      keepAliveRef.current = null;
-    }
     await link.close();
     await flush();
     await syncSession(link, { ended: true });
@@ -302,13 +255,7 @@ export default function Workbench() {
     linkRef.current = null;
     setConnected(false);
     setWake(null);
-    setIdentity({});
-    setVersionProbes([]);
-    setImeiProbes([]);
-    setPortLabel("");
-    setTab("link");
     setUnlocked(false);
-    setBusy(null);
   }
 
   /* ------------------------- identity ------------------------- */
@@ -317,8 +264,7 @@ export default function Workbench() {
     try {
       const link = requireLink();
       setBusy("version");
-      const { tried } = await withPhoneOperation(() => link.readVersion(force));
-      setOptions((current) => ({ ...current, family: link.options.family }));
+      const { tried } = await link.readVersion(force);
       setVersionProbes(tried);
       setIdentity({ ...link.identity });
       await saveProbes("version", tried);
@@ -334,7 +280,7 @@ export default function Workbench() {
     try {
       const link = requireLink();
       setBusy("imei");
-      const { tried } = await withPhoneOperation(() => link.readImei(force));
+      const { tried } = await link.readImei(force);
       setImeiProbes(tried);
       setIdentity({ ...link.identity });
       await saveProbes("imei", tried);
@@ -350,12 +296,9 @@ export default function Workbench() {
     try {
       const link = requireLink();
       setBusy("probe");
-      const v = await withPhoneOperation(() => link.readVersion(true));
+      const v = await link.readVersion(true);
       setVersionProbes(v.tried);
-      setOptions((current) => ({ ...current, family: link.options.family }));
-      setIdentity({ ...link.identity });
-      if (link.options.family === "6310i") return;
-      const i = await withPhoneOperation(() => link.readImei(true));
+      const i = await link.readImei(true);
       setImeiProbes(i.tried);
       setIdentity({ ...link.identity });
       await saveProbes("version", v.tried);
@@ -560,33 +503,14 @@ export default function Workbench() {
         </div>
       )}
 
-      {connected && options.family === "6310i" && (
-        <section className="rounded border border-amber-400/30 bg-amber-500/5 p-3 text-xs text-amber-100" aria-label="6310i experimental keep-alive">
-          <div className="flex flex-wrap items-center gap-3">
-            <strong>6310i experimental keep-alive</strong>
-            {keepAliveStatus.state === "running" || keepAliveStatus.state === "paused" ? (
-              <button onClick={() => void keepAliveRef.current?.stop()} className="rounded border border-amber-300/50 px-3 py-1">Stop keep-alive</button>
-            ) : (
-              <button onClick={startKeepAlive}
-                disabled={Boolean(busy) || keepAliveStatus.state === "stopping" || identity.model?.trim().toUpperCase() !== "NPL-1"}
-                className="rounded border border-amber-300/50 px-3 py-1 disabled:opacity-40">Start keep-alive</button>
-            )}
-            <span role="status">{keepAliveStatus.message}</span>
-          </div>
-          <p className="mt-2 text-amber-100/70">Opt-in only: repeats the read-only logo request about once per second after each reply. Pauses during phone operations; stops if its own reply is missing or invalid, or when the port closes. Not proven to keep the connection alive indefinitely.</p>
-        </section>
-      )}
-
       <nav className="flex flex-wrap gap-2">
         {TABS.map((t) => {
-          const restricted = options.family === "6310i" && !["link", "identity", "oplogo", "history"].includes(t.key);
-          const locked = restricted || (Boolean(t.needsIdentity) && !identified);
+          const locked = Boolean(t.needsIdentity) && !identified;
           return (
             <button
               key={t.key}
-              disabled={restricted}
               onClick={() => setTab(t.key)}
-              title={restricted ? "Not yet supported for the 6310i" : locked ? "Identify the phone first" : undefined}
+              title={locked ? "Identify the phone first" : undefined}
               className={`rounded-full px-4 py-1.5 text-sm ${
                 tab === t.key
                   ? "bg-lime-400 font-semibold text-emerald-950"
@@ -619,7 +543,7 @@ export default function Workbench() {
               onConnect={() => void connect()}
               onDisconnect={() => void disconnect()}
               onWake={() => void runWake()}
-              onIdentify={() => void (options.family === "6310i" ? readVersion(true) : probeAll())}
+              onIdentify={() => void probeAll()}
             />
           )}
           {tab === "identity" && (
@@ -627,7 +551,6 @@ export default function Workbench() {
               connected={connected}
               busy={busy}
               identity={identity}
-              limited6310i={options.family === "6310i"}
               versionProbes={versionProbes}
               imeiProbes={imeiProbes}
               onReadVersion={(f) => void readVersion(f)}
@@ -712,7 +635,7 @@ export default function Workbench() {
             <SmsPanel
               connected={connected}
               busy={busy}
-              family={options.family === "6310i" ? "7110" : options.family}
+              family={options.family}
               verdict={sendVerdict}
               onReadCentre={async () => {
                 const link = requireLink();
@@ -782,36 +705,7 @@ export default function Workbench() {
               }}
             />
           )}
-          {tab === "oplogo" && options.family === "6310i" && (
-            <ReadOnly6310iLogo
-              key={`${connected}-${identity.model ?? ""}`}
-              connected={connected}
-              busy={Boolean(busy)}
-              identifiedModel={identity.model}
-              onTest={async (mode, signal, onReply) => {
-                const link = requireLink();
-                setBusy("6310i-connection-test");
-                try {
-                  return await withPhoneOperation(() => run6310iIdleTest(() => {
-                    if (linkRef.current !== link || !link.connected) throw new Error("Serial port is no longer open.");
-                    return link.read6310iOperatorLogo();
-                  }, signal, onReply, undefined, mode));
-                } finally {
-                  setBusy(null);
-                }
-              }}
-              onRead={async () => {
-                const link = requireLink();
-                setBusy("oplogo");
-                try {
-                  return await withPhoneOperation(() => link.read6310iOperatorLogo());
-                } finally {
-                  setBusy(null);
-                }
-              }}
-            />
-          )}
-          {tab === "oplogo" && options.family !== "6310i" && (
+          {tab === "oplogo" && (
             <OperatorLogoStudio
               connected={connected}
               busy={busy}
