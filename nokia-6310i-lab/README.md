@@ -1,0 +1,28 @@
+# Nokia 6310i Lab (experimental)
+
+A **separate** Electron companion for cautious, read-only Nokia 6310i (NPL-1) experiments. It does not modify the original Nokia F-Bus Workbench source, installation or data. It has a different application ID, installer name and `%APPDATA%\Nokia 6310i Lab` data directory.
+
+## Build on Windows 11
+
+Install Node.js, then in a terminal from the repository root:
+
+```bat
+cd nokia-6310i-lab
+npm ci
+npm test
+npm run dist
+```
+
+The NSIS installer appears under `nokia-6310i-lab\dist`. Run the installer named **Nokia 6310i Lab**, not the original workbench installer. Use the default separate installation directory; if you choose a custom directory, do **not** choose the original workbench's directory. The existing workbench remains the place to use the 5110/7110.
+
+To run without building an installer, use `npm start` from this directory. Close the other workbench first so it releases the COM port. Connect and power on the phone, click **Select port & identify**, and choose the cable's COM port shown in Windows Device Manager. DAU-9P has previously communicated with this user's 6310i; DLR-3P has not yet been confirmed. If identification times out, close the port and try restarting the phone. The bootstrap version request may not answer repeatedly.
+
+## Scope and limitations
+
+- Sends a paced F-Bus wake preamble, version request, frame acknowledgements and, only after NPL-1 identification and a button click, IMEI or operator-logo read requests. No logo uploads/deletes, unlocks, counter resets, service commands or automatic keep-alive are implemented.
+- An ACK alone is not a successful read. A timeout or malformed reply means the phone's state is unknown, not that its logo is empty. An empty-logo response refers only to the requested location.
+- IMEI is not saved or included in the activity log. Compare it privately with `*#06#`; redact it before sharing screenshots. The app has no raw monitor.
+- Bitmap data and IMEI parsing follow gnokii's 6510-family layout and the earlier workbench experiment; the **new companion has not been tested on a physical phone**. A non-empty logo and long-term connection stability remain unverified. No periodic traffic is sent to keep the connection alive.
+- Tests use synthetic data unless noted, not a comprehensive hardware simulator. Serial framing, multipart responses, cable and driver behavior still need real-world validation.
+
+Protocol references: [gnokii nk6510 driver](https://github.com/pkot/gnokii/blob/master/common/phones/nk6510.c), [gnokii bitmap handling](https://github.com/pkot/gnokii/blob/master/common/gsm-bitmaps.c), and [gnokii F-Bus transport](https://github.com/pkot/gnokii/blob/master/common/links/fbus.c).
