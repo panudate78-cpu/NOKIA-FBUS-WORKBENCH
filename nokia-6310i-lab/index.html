@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>Nokia 6310i Lab</title>
   <link rel="stylesheet" href="./style.css">
+  <script defer src="./logo-upload.js"></script>
   <script defer src="./protocol.js"></script>
   <script defer src="./idle-test.js"></script>
   <script defer src="./renderer.js"></script>
@@ -13,10 +14,10 @@
 <body>
   <main>
     <header class="header">
-      <div><span class="tag">SEPARATE EXPERIMENTAL APP</span><h1>Nokia 6310i Lab</h1><p>Read-only F-Bus tests for the NPL-1</p></div>
+      <div><span class="tag">SEPARATE EXPERIMENTAL APP</span><h1>Nokia 6310i Lab</h1><p>NPL-1 F-Bus lab · experimental operator-logo upload</p></div>
       <div class="header-status"><span class="dot" id="dot"></span><span id="connection">Port closed</span></div>
     </header>
-    <div class="notice"><strong>Safe scope:</strong> this companion does not upload or delete logos, unlock phones, reset counters, or send service commands. Your original 5110/7110 app is separate.</div>
+    <div class="notice"><strong>Experimental upload:</strong> Not yet tested on a phone. It may change or erase the saved logo. Keep a backup and a way to restore it. Your original 5110/7110 app is separate; no unlock or service commands are included.</div>
     <div class="columns">
       <section class="panel">
         <div class="heading"><span>01</span><div><h2>Connect the 6310i</h2><p>Close any other app using the cable first.</p></div></div>
@@ -32,20 +33,33 @@
         <p class="privacy">IMEI is requested only when you click. Hide it before sharing a screenshot; raw serial data isn't logged or saved.</p>
       </section>
       <section class="panel logo-panel">
-        <div class="heading"><span>03</span><div><h2>Operator logo</h2><p>6310i read-only request · no uploads</p></div></div>
+        <div class="heading"><span>03</span><div><h2>Operator logo</h2><p>Read the current logo or prepare an experimental upload</p></div></div>
         <p id="logoStatus" class="bodycopy">Identify the phone to read its operator logo.</p>
         <div class="logo-display" id="previewWrap" hidden><canvas id="preview" width="78" height="21" aria-label="Experimental operator logo preview"></canvas><span id="logoMeta"></span></div>
         <div class="actions"><button id="readLogo" class="secondary" disabled>Read operator logo</button></div>
       </section>
+      <section class="panel upload-panel">
+        <div class="heading"><span>04</span><div><h2>Upload operator logo</h2><p>Experimental · not tested on 6310i hardware</p></div></div>
+        <p class="bodycopy">Back up your current logo first. Upload replaces the stored logo and could have unexpected effects. A 72 × 14 write and multipart transport are unverified. No automatic write retry is made.</p>
+        <label class="upload-label">Logo file (PNG, JPEG, BMP, NOL, NLM or OTA/OTB)<input id="logoFile" type="file" accept=".png,.jpg,.jpeg,.bmp,.nol,.nlm,.ota,.otb"></label>
+        <p class="privacy">Images are resized to 72 × 14 and converted to black and white. Nokia files must already be 72 × 14. Check the preview.</p>
+        <div class="logo-display" id="uploadPreviewWrap" hidden><canvas id="uploadPreview" width="72" height="14" aria-label="Logo to upload"></canvas></div>
+        <label class="upload-label">Network MCC MNC (two-digit MNC only)<input id="networkCode" type="text" value="234 10" maxlength="6" autocomplete="off"></label>
+        <p class="privacy">Use the intended network, e.g. 234 10 for Cellnet/O2 UK. This is not a network detection. Other codes may prevent display.</p>
+        <label class="toggle"><input id="uploadRisk" type="checkbox"><span>I have a backup and understand the untested write may overwrite or erase the logo.</span></label>
+        <div class="actions"><button id="uploadLogo" class="primary" disabled>Upload logo…</button></div>
+        <div id="uploadConfirm" class="notice upload-confirm" hidden><strong>Final confirmation</strong><p id="uploadConfirmText"></p><div class="actions"><button id="confirmUpload" class="primary">Confirm upload</button><button id="cancelUpload" class="secondary">Cancel</button></div></div>
+        <p id="uploadStatus" class="message" role="status">Choose a file and review the preview. Nothing is sent automatically.</p>
+      </section>
       <section class="panel idle-panel">
-        <div class="heading"><span>04</span><div><h2>Idle connection test</h2><p>Experimental · runs only when requested</p></div></div>
+        <div class="heading"><span>05</span><div><h2>Idle connection test</h2><p>Experimental · runs only when requested</p></div></div>
         <p class="bodycopy">Re-identifies the phone, then requests the operator logo immediately and after gaps of 1, 3 and 5 seconds. Counts matching replies even if the logo cannot be decoded; stops on a failed request. No automatic retry or keep-alive. A timeout does not prove why the phone stopped responding.</p>
         <div class="actions"><button id="startIdle" class="secondary" disabled>Run idle test</button><button id="stopIdle" class="secondary" disabled>Stop test</button></div>
         <p id="idleStatus" class="privacy" role="status">Not run. No test traffic is sent automatically.</p>
         <ul id="idleResults" class="idle-results" aria-live="polite"></ul>
       </section>
       <section class="panel recovery-panel">
-        <div class="heading"><span>05</span><div><h2>Wake recovery test</h2><p>Experimental · read-only · opt-in</p></div></div>
+        <div class="heading"><span>06</span><div><h2>Wake recovery test</h2><p>Experimental · read-only · opt-in</p></div></div>
         <p class="bodycopy">Re-identifies and reads the logo, waits 5 seconds, then reads again. Only if that request times out, it tries a wake preamble and another read. If that also times out, it re-identifies and tries once more. Up to four logo requests; no background keep-alive.</p>
         <div class="actions"><button id="startRecovery" class="secondary" disabled>Run recovery test</button><button id="stopRecovery" class="secondary" disabled>Stop test</button></div>
         <p id="recoveryStatus" class="privacy" role="status">Not run. A late reply can be mistaken for a later request; results do not prove the cause.</p>

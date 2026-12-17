@@ -35,7 +35,7 @@ test('idle test is opt-in, disables other controls, and stop sends no extra read
     assert.ok(lab.build.files.includes(src[1]), `${src[1]} must be included in the installer`);
     return src[1];
   });
-  assert.deepEqual(sources, ['protocol.js', 'idle-test.js', 'renderer.js']);
+  assert.deepEqual(sources, ['logo-upload.js', 'protocol.js', 'idle-test.js', 'renderer.js']);
   const context = vm.createContext({ document: { getElementById: (id) => elements.get(id), createElement: element },
     navigator: { serial: { requestPort: async () => ({}) } },
     AbortController, Date, console, performance, setTimeout, clearTimeout });
@@ -89,7 +89,7 @@ test('logo preview resizes for 78x21 and 72x14 with no leftover canvas area', as
     navigator: { serial: { requestPort: async () => ({}) } },
     AbortController, Date, console, performance, setTimeout, clearTimeout });
   const files = [...html.matchAll(/<script\s+[^>]*src="\.\/([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
-  assert.deepEqual(files, ['protocol.js', 'idle-test.js', 'renderer.js']);
+  assert.deepEqual(files, ['logo-upload.js', 'protocol.js', 'idle-test.js', 'renderer.js']);
   for (const file of files) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
     if (file === 'protocol.js') context.Nokia6310i.Fbus6310i = FakeLink;
@@ -212,4 +212,50 @@ test('wake-before is off by default and applies only to explicit manual reads', 
   option.checked = false; wakeFailed = false;
   await elements.get('readLogo').click();
   assert.equal(calls.at(-1), 'logo');
+});
+
+test('upload requires risk acknowledgement and final confirmation, then reads back without retry', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const elements = new Map();
+  function element() {
+    return { disabled: false, textContent: '', hidden: false, checked: false, children: [], classList: { toggle() {} },
+      addEventListener(_name, handler) { this.click = handler; }, append(child) { this.children.push(child); },
+      get firstElementChild() { return this.children[0]; }, getContext() { return { fillRect() {} }; } };
+  }
+  [...html.matchAll(/\bid="([^"]+)"/g)].forEach((m) => elements.set(m[1], element()));
+  const bits = '1' + '0'.repeat(1007);
+  const nol = new Uint8Array(1028); nol.set([78,79,76,0,1,0]); nol[10]=72; nol[12]=14;
+  for (let i=0;i<1008;i++) nol[20+i]=bits.charCodeAt(i);
+  elements.get('logoFile').files = [{name:'logo.nol', size:nol.length, arrayBuffer: async () => nol.buffer}];
+  elements.get('networkCode').value = '234 10';
+  let writes = 0, reads = 0, failed = false;
+  class FakeLink {
+    async open() { this.isOpen = true; }
+    async identify() { return { model: 'NPL-1' }; }
+    async writeOperatorLogo(b, code) { writes++; assert.equal(b,bits); assert.equal(code,'234 10'); if (failed) throw Error('timeout'); return {status:'reply_received'}; }
+    async readLogo() { reads++; return {status:'present', width:72,height:14,network:'234 10',bits}; }
+  }
+  const context = vm.createContext({ document: { getElementById: (id) => elements.get(id), createElement: element },
+    navigator: { serial: { requestPort: async () => ({}) } }, AbortController, Date, console, performance, setTimeout, clearTimeout });
+  const files = [...html.matchAll(/<script\s+[^>]*src="\.\/([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
+  for (const file of files) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
+    if (file === 'protocol.js') context.Nokia6310i.Fbus6310i = FakeLink;
+  }
+  await elements.get('connect').click();
+  await elements.get('logoFile').click();
+  assert.equal(elements.get('uploadLogo').disabled, true);
+  elements.get('uploadRisk').checked = true; elements.get('uploadRisk').click();
+  await elements.get('uploadLogo').click();
+  assert.equal(writes, 0); assert.equal(elements.get('uploadConfirm').hidden, false);
+  elements.get('cancelUpload').click(); assert.equal(writes, 0);
+  elements.get('uploadRisk').checked = true; elements.get('uploadRisk').click();
+  await elements.get('uploadLogo').click(); await elements.get('confirmUpload').click();
+  assert.equal(writes, 1); assert.equal(reads, 1);
+  assert.match(elements.get('uploadStatus').textContent, /Read-back matches/);
+  assert.match(elements.get('uploadStatus').textContent, /inspect the phone/i);
+  failed = true; elements.get('uploadRisk').checked = true; elements.get('uploadRisk').click();
+  await elements.get('uploadLogo').click(); await elements.get('confirmUpload').click();
+  assert.equal(writes, 2); assert.equal(reads, 2);
+  assert.match(elements.get('uploadStatus').textContent, /Upload was not confirmed/);
 });
