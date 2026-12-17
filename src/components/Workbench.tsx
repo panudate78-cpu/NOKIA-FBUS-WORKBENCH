@@ -13,6 +13,7 @@ import {
   type WakeResult,
 } from "@/lib/fbus/link";
 import { fromHex } from "@/lib/fbus/protocol";
+import { run6310iIdleTest } from "@/lib/nokia/6310i-idle-test";
 import { expandTemplate, type TemplateVars } from "@/lib/nokia/commands";
 import type { MemoryStatus, PhoneFamily, PhonebookEntry } from "@/lib/nokia/phonebook";
 import type { CommandTemplateDTO } from "@/lib/types";
@@ -726,6 +727,18 @@ export default function Workbench() {
               connected={connected}
               busy={Boolean(busy)}
               identifiedModel={identity.model}
+              onTest={async (signal, onReply) => {
+                const link = requireLink();
+                setBusy("6310i-connection-test");
+                try {
+                  return await run6310iIdleTest(() => {
+                    if (linkRef.current !== link || !link.connected) throw new Error("Serial port is no longer open.");
+                    return link.read6310iOperatorLogo();
+                  }, signal, onReply);
+                } finally {
+                  setBusy(null);
+                }
+              }}
               onRead={async () => {
                 const link = requireLink();
                 setBusy("oplogo");
