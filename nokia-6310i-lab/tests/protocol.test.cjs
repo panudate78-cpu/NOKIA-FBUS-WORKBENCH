@@ -1,0 +1,105 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { buildFrame, FrameParser, parseVersion, parseImei, parseLogo, Fbus6310i, LOGO_REQUEST } = require('../protocol.js');
+const phoneFrame = (type, body, seq = 0, options = {}) => buildFrame(type, body, seq, { dest: 12, src: 0, ...options });
+const text = (s) => [...Buffer.from(s, 'ascii')];
+const version = Uint8Array.from([1, 0x5c, 0, 4, ...text('V 5.10\n11-09-02\nNPL-1\n'), 0]);
+function logoReply() {
+  const body = new Uint8Array(260);
+  body.set([1, 0x5c, 0, 0x24]);
+  body.set([0x32, 0xf4, 0x01], 12);
+  body[20] = 78; body[21] = 21; body[25] = 234;
+  body[26] = 0x81; body[26 + 78 + 1] = 1;
+  return body;
+}
+
+test('frame parser handles chunks, padding, checksums, wrong address and ACKs', () => {
+  const parser = new FrameParser();
+  const frame = phoneFrame(0xd2, version, 3);
+  assert.deepEqual(parser.feed(frame.slice(0, 9)), []);
+  const [result] = parser.feed(frame.slice(9));
+  assert.deepEqual(result.body, version);
+  assert.equal(result.seq, 0x43);
+  const bad = phoneFrame(10, [1, 2, 3]); bad[6] ^= 1;
+  assert.deepEqual(parser.feed(bad), []);
+  assert.deepEqual(parser.feed(buildFrame(10, [1, 2], 0)), []); // PC-directed wrong way
+  const [ack] = parser.feed(phoneFrame(0x7f, [10, 3], 0, { ack: true }));
+  assert.equal(ack.ack, true); assert.deepEqual([...ack.data], [10, 3]);
+});
+
+test('only an NPL-1 version reply grants 6310i reads', async () => {
+  assert.deepEqual(parseVersion(version), { model: 'NPL-1', version: 'V 5.10', date: '11-09-02' });
+  assert.throws(() => parseVersion(Uint8Array.from([1, 0x5c, 0, 4, ...text('V 5.10\nNSE-5\n')])), /NPL-1/);
+  const link = new Fbus6310i({}); link.isOpen = true;
+  await assert.rejects(link.readImei(), /Identify/);
+  await assert.rejects(link.readLogo(), /Identify/);
+});
+
+test('IMEI is bounded to declared field and rejects invalid/truncated replies', () => {
+  const body = new Uint8Array(26); body.set([1, 0x5c, 0, 1]); body[9] = 16;
+  body.set(text('123456789012345'), 10); // synthetic identifier, null-terminated
+  assert.equal(parseImei(body), '123456789012345');
+  assert.throws(() => parseImei(body.slice(0, 20)), /length/);
+  const invalid = body.slice(); invalid[12] = 65;
+  assert.throws(() => parseImei(invalid), /valid-length/);
+  invalid[3] = 0xf0; assert.throws(() => parseImei(invalid), /Unexpected/);
+});
+
+test('decode synthetic vertical-band logo and reject malformed and error replies', () => {
+  const logo = parseLogo(logoReply());
+  assert.equal(logo.network, '234 10');
+  assert.equal(logo.bits.length, 78 * 21);
+  assert.equal(logo.bits[0], '1'); assert.equal(logo.bits[7 * 78], '1');
+  assert.equal(logo.bits[8 * 78 + 1], '1'); assert.equal(logo.bits[78], '0');
+  const empty = Uint8Array.from([1, 0x5c, 0, 0x24, 0, 0, 0, 0, 0, 1, 12, 8, 0x32, 0xf4, 1, 2, 0, 0]);
+  assert.deepEqual(parseLogo(empty), { status: 'empty' });
+  assert.throws(() => parseLogo(empty.slice(0, -1)), /short/);
+  assert.throws(() => parseLogo(logoReply().slice(0, -1)), /truncated/);
+  const wrong = logoReply(); wrong[25] = 204; assert.throws(() => parseLogo(wrong), /dimensions/);
+  wrong[3] = 0xf0; assert.throws(() => parseLogo(wrong), /Unexpected/);
+});
+
+test('multiframe reply assembles only with valid countdown, ACK alone is not a reply', async () => {
+  const writes = [];
+  const link = new Fbus6310i({}, { timeoutMs: 100 });
+  link.isOpen = true; link.model = 'NPL-1'; link.writer = { write: async (data) => writes.push(data) };
+  const promise = link.readLogo();
+  const empty = Uint8Array.from([1, 0x5c, 0, 0x24, ...new Array(14).fill(0)]);
+  link._receive({ ack: true, data: Uint8Array.of(10, 0) });
+  link._receive({ ack: false, type: 10, seq: 0x40, framesToGo: 2, body: empty.slice(0, 8) });
+  link._receive({ ack: false, type: 10, seq: 3, framesToGo: 1, body: empty.slice(8) });
+  assert.deepEqual(await promise, { status: 'empty' });
+  await link.writeQueue;
+  assert.equal(writes[0][3], 10);
+  assert.deepEqual([...writes[0].slice(6, 15)], [...LOGO_REQUEST]);
+  assert.equal(writes.filter((f) => f[3] === 0x7f).length, 2);
+});
+
+test('unrelated replies, missing frames and ACK do not produce a false logo result', async () => {
+  const link = new Fbus6310i({}, { timeoutMs: 20 });
+  link.isOpen = true; link.model = 'NPL-1'; link.writer = { write: async () => {} };
+  const promise = link.readLogo();
+  link._receive({ ack: true, data: Uint8Array.of(10, 0) });
+  link._receive({ ack: false, type: 10, seq: 0x40, framesToGo: 1, body: Uint8Array.of(1, 0x5c, 0, 0x1e) });
+  link._receive({ ack: false, type: 10, seq: 0x40, framesToGo: 3, body: Uint8Array.of(1, 0x5c, 0, 0x24) });
+  link._receive({ ack: false, type: 10, seq: 2, framesToGo: 1, body: new Uint8Array(14) });
+  await assert.rejects(promise, /no matching reply/);
+});
+
+test('identify writes a paced wake preamble and exactly the version query', async () => {
+  const writes = [];
+  const link = new Fbus6310i({}, { timeoutMs: 100, delay: async () => {} });
+  link.isOpen = true;
+  link.writer = { write: async (data) => {
+    writes.push(data);
+    if (data[0] === 0x1e && data[3] === 0xd1) {
+      link._receive({ ack: false, type: 0xd2, seq: 0x40, framesToGo: 1, body: version });
+    }
+  } };
+  assert.equal((await link.identify()).model, 'NPL-1');
+  await link.writeQueue;
+  assert.equal(writes.filter((data) => data.length === 16 && data.every((b) => b === 0x55)).length, 8);
+  assert.equal(writes.filter((data) => data[0] === 0x1e && data[3] === 0xd1).length, 1);
+  assert.equal(link.model, 'NPL-1');
+});

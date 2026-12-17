@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>Nokia 6310i Lab</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./protocol.js"></script>
+  <script defer src="./renderer.js"></script>
+</head>
+<body>
+  <main>
+    <header class="header">
+      <div><span class="tag">SEPARATE EXPERIMENTAL APP</span><h1>Nokia 6310i Lab</h1><p>Read-only F-Bus tests for the NPL-1</p></div>
+      <div class="header-status"><span class="dot" id="dot"></span><span id="connection">Port closed</span></div>
+    </header>
+    <div class="notice"><strong>Safe scope:</strong> this companion does not upload or delete logos, unlock phones, reset counters, or send service commands. Your original 5110/7110 app is separate.</div>
+    <div class="columns">
+      <section class="panel">
+        <div class="heading"><span>01</span><div><h2>Connect the 6310i</h2><p>Close any other app using the cable first.</p></div></div>
+        <p class="bodycopy">Uses the same 115200 8N1, DTR high / RTS low settings that worked with your DAU-9P. The phone may need a restart if version identification times out.</p>
+        <div class="actions"><button id="connect" class="primary">Select port &amp; identify</button><button id="disconnect" class="secondary" disabled>Close port</button></div>
+        <p id="message" class="message" role="status">Ready. Select the cable's COM port to begin.</p>
+      </section>
+      <section class="panel identity">
+        <div class="heading"><span>02</span><div><h2>Handset identity</h2><p>Only NPL-1 enables 6310i-specific reads.</p></div></div>
+        <dl><div><dt>Model</dt><dd id="model">—</dd></div><div><dt>Firmware</dt><dd id="version">—</dd></div><div><dt>Firmware date</dt><dd id="date">—</dd></div><div><dt>IMEI</dt><dd id="imei">Not requested</dd></div></dl>
+        <div class="actions"><button id="identify" class="secondary" disabled>Re-identify</button><button id="readImei" class="secondary" disabled>Read IMEI</button></div>
+        <p class="privacy">IMEI is requested only when you click. Hide it before sharing a screenshot; raw serial data isn't logged or saved.</p>
+      </section>
+      <section class="panel logo-panel">
+        <div class="heading"><span>03</span><div><h2>Operator logo</h2><p>6310i read-only request · no uploads</p></div></div>
+        <p id="logoStatus" class="bodycopy">Identify the phone to read its operator logo.</p>
+        <div class="logo-display" id="previewWrap" hidden><canvas id="preview" width="78" height="21" aria-label="Experimental operator logo preview"></canvas><span id="logoMeta"></span></div>
+        <div class="actions"><button id="readLogo" class="secondary" disabled>Read operator logo</button></div>
+      </section>
+    </div>
+    <section class="panel activity"><div class="activity-head"><div><h2>Activity</h2><p>Command names and response types only; no raw bytes.</p></div><button id="clearLog" class="secondary small">Clear activity</button></div><ol id="log" aria-live="polite"></ol></section>
+  </main>
+</body>
+</html>
