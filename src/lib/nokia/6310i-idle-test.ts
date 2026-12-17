@@ -1,4 +1,10 @@
-/** A bounded, opt-in experiment using only the already-tested read-only logo query. */
+/** Bounded, opt-in experiments using the already-tested read-only logo query. */
+export type IdleTestMode = "fast" | "slow";
+export const IDLE_TEST_MODES = {
+  fast: { reads: 16, intervalMs: 1_000, duration: "15 seconds" },
+  slow: { reads: 7, intervalMs: 10_000, duration: "one minute" },
+} as const;
+
 export type IdleTestResult =
   | { status: "complete"; replies: number }
   | { status: "no-reply"; replies: number }
@@ -18,20 +24,23 @@ function waitForInterval(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Seven reads separated by six 10-second intervals. The first establishes a
- * baseline, and the last follows at least one minute of repeated traffic.
- * An abort cannot cancel an in-flight FBUS request, but prevents further ones.
+ * The selected fixed schedule starts with a baseline read. Subsequent reads
+ * wait for the previous reply plus the interval; they never overlap. An abort
+ * cannot cancel an in-flight FBUS request, but prevents further ones.
  */
 export async function run6310iIdleTest(
   read: () => Promise<unknown | null>,
   signal: AbortSignal,
   onReply: (replies: number) => void = () => {},
   wait: (ms: number, signal: AbortSignal) => Promise<void> = waitForInterval,
+  mode: IdleTestMode = "slow",
 ): Promise<IdleTestResult> {
+  if (mode !== "fast" && mode !== "slow") throw new Error("Unknown connection-test mode.");
+  const { reads, intervalMs } = IDLE_TEST_MODES[mode];
   let replies = 0;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < reads; i++) {
     if (signal.aborted) return { status: "stopped", replies };
-    if (i > 0) await wait(10_000, signal);
+    if (i > 0) await wait(intervalMs, signal);
     if (signal.aborted) return { status: "stopped", replies };
     let response: unknown | null;
     try {
