@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const idle = require('../idle-test.js');
+const lab = require('../package.json');
 
 test('idle test is opt-in, disables other controls, and stop sends no extra reads', async () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -25,10 +25,24 @@ test('idle test is opt-in, disables other controls, and stop sends no extra read
     async identify() { identifications++; return { model: 'NPL-1', version: 'V 5.10', date: '11-09-02' }; }
     async readLogo() { reads++; return new Promise((resolve) => { finishRead = resolve; }); }
   }
-  const context = { document: { getElementById: (id) => elements.get(id), createElement: element },
-    navigator: { serial: { requestPort: async () => ({}) } }, Nokia6310i: { Fbus6310i: FakeLink },
-    NokiaIdleTest: idle, AbortController, Date, console };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'renderer.js'), 'utf8'), context);
+  // Load the same deferred scripts, in the same order, that the real page uses.
+  // In particular, do not inject NokiaIdleTest: its browser export must exist.
+  const scripts = [...html.matchAll(/<script\s+([^>]+)><\/script>/g)];
+  const sources = scripts.map((m) => {
+    assert.match(m[1], /\bdefer\b/);
+    const src = m[1].match(/\bsrc="\.\/([^"]+)"/);
+    assert.ok(src, 'script must use a relative local source');
+    assert.ok(lab.build.files.includes(src[1]), `${src[1]} must be included in the installer`);
+    return src[1];
+  });
+  assert.deepEqual(sources, ['protocol.js', 'idle-test.js', 'renderer.js']);
+  const context = vm.createContext({ document: { getElementById: (id) => elements.get(id), createElement: element },
+    navigator: { serial: { requestPort: async () => ({}) } },
+    AbortController, Date, console, performance, setTimeout, clearTimeout });
+  for (const file of sources) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
+    if (file === 'protocol.js') context.Nokia6310i.Fbus6310i = FakeLink;
+  }
   assert.equal(elements.get('startIdle').disabled, true);
   assert.equal(reads, 0);
   await elements.get('connect').click();
