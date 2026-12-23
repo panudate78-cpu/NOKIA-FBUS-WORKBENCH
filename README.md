@@ -4,7 +4,7 @@ A desktop workbench for communicating with some classic Nokia DCT-3 phones using
 
 > **Before you start:** Back up anything you want to keep. Uploading, deleting, resetting or sending service commands can change or erase phone data. Some operations and their results are experimental. A transport ACK or an on-screen success message does not by itself prove that a phone stored or displayed the intended result. Use the tools only on devices you are authorised to work with.
 
-The original workbench lives at the **repository root**. The [Nokia 6310i Lab](nokia-6310i-lab/README.md) is a separate experimental companion; its installer, settings and instructions are different. **Do not use the original DCT-3 workbench as a 6310i upload tool.** The Lab's 6310i upload is also experimental and has not yet been confirmed to work on a phone.
+The original workbench lives at the **repository root**. It is intended for compatible DCT-3 handsets; do not assume it supports newer phone families.
 
 ## Hardware and compatibility
 
@@ -29,8 +29,8 @@ There is currently **no prebuilt GitHub release** for this project. To make a Wi
    npm run dist
    ```
 
-   Run these commands from the original repository root, **not** from `nokia-6310i-lab`. If a command fails, stop and resolve the error before continuing. `npm ci` installs the versions recorded in the lockfile; `npm run dist` creates a production build and invokes Electron Builder.
-3. Look in the root **`dist`** folder and run the **Nokia F-Bus Workbench** Windows setup executable. The installer is separate from the 6310i Lab. Do not pick the Lab's installer or install either app into the other's directory.
+   Run these commands from the repository root. If a command fails, stop and resolve the error before continuing. `npm ci` installs the versions recorded in the lockfile; `npm run dist` creates a production build and invokes Electron Builder.
+3. Look in the root **`dist`** folder and run the **Nokia F-Bus Workbench** Windows setup executable.
 
 After installing, launch **Nokia F-Bus Workbench** from Windows. You do not need a browser tab or a localhost address to use the installed desktop app. Node and Git are needed for building, not for running the installed application. The repository does not define an `npm start` script for the original workbench.
 
